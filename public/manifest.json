@@ -1,0 +1,28 @@
+{
+  "id": "/",
+  "name": "NETWORK Mobil",
+  "short_name": "NETWORK",
+  "description": "Davetle girilen kapalı NETWORK topluluğu",
+  "lang": "tr-TR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFFFF",
+  "theme_color": "#1F3354",
+  "categories": ["social"],
+  "icons": [
+    {
+      "src": "/network-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/network-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

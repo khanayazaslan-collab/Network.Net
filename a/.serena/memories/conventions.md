@@ -1,0 +1,7 @@
+- Source TS/TSX modules, 2-space prettier, hooks/components descriptive PascalCase, helpers camelCase. @/ frontend and @shared/ aliases; backend relative imports.
+- NETWORK self-managed email/invite auth distinct starterOAuth users table; network_ tables own product.
+- REST prefix /api/network; payload direct JSON errors {error:string}; Bearer opaque session token server-hashed.
+- Client networkRequest handles auth headers/tokencleanup; Native SecureStore/websession storage via auth adapter.
+- UI ReactNative components, web DOM isolated .web.tsx plus nativefallback. Style Pressable containers explicitly; RNWeb Alert no-op use controlled confirm helper.
+- Palette/context module supplies all themes; no rogue colors across surfaces. OwnerBadge is server-driven, not username-based frontend privileges.
+- Never trust client role/premium/badge to authorize. Validate ownership/media/privacy server-side, no-cache private routes.

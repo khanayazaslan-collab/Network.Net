@@ -1,0 +1,8 @@
+- Format changed TS/TSX with pnpm exec prettier --write <paths>.
+- Required pnpm check && pnpm test && pnpm build. Build is web/PWA and backend, NOT APK.
+- Existing unit suite intentionally skips starter OAuth auth test; report actual counts. No tests on managedDB without deliberate purpose.
+- Complex changes one read-only validation agent for UI/API/authorization trace. Fix confirmed issues and rerun affected checks.
+- Additive migration review/execute only if new schema; preserve all existing rows.
+- Verify service readiness; source ZIP via git archive excludes env,node_modules,DB logs.
+- Canonical checkpoint: fetch/ff integrate remote main preserving changes, commit attributed, push origin main; confirm returned checkpoint card. Publish separate explicit/user-authorized operation, wait final job.
+- Deliver real artifact scope; never PWA as nativeAPK or healthyHTTP alone as verified interactive login.

@@ -1,0 +1,1 @@
+ALTER TABLE `network_accounts` MODIFY COLUMN `bio` varchar(2000) NOT NULL DEFAULT '';

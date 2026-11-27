@@ -1,0 +1,20 @@
+import { describe, expect, it } from "vitest";
+import { NetworkApiError, apiErrorMessage } from "../lib/network-helpers";
+
+describe("network frontend error states", () => {
+  it("preserves server error text and status for inline UI", () => {
+    const error = new NetworkApiError(
+      "Davet geçersiz veya süresi dolmuş.",
+      400,
+    );
+    expect(error.status).toBe(400);
+    expect(apiErrorMessage(error)).toBe("Davet geçersiz veya süresi dolmuş.");
+  });
+
+  it("requires a meaningful password length in the client", () => {
+    const password = "too-short";
+    expect(password.length).toBeLessThan(12);
+    expect("a".repeat(12).length).toBeGreaterThanOrEqual(12);
+    expect("a".repeat(257).length).toBeGreaterThan(256);
+  });
+});

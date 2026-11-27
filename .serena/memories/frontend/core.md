@@ -1,0 +1,12 @@
+- app/_layout wraps auth/theme/query/safearea; app/(tabs) protected authenticated feed/discover/compose/messages/profile.
+- app/auth includes invitedsignup/emailverify/password/login and preauthserver config. app/install PWA real Chrome prompt/fallback.
+- components/network reusable form/buttons/cards/media/ownerbadge. lib/network-api adapter and network-auth token/provider.
+- NETWORK presentation theme in lib/network-theme.tsx; Native app config preserves identifiers/publicHTTPS backend, web requests relative to proxy.
+- Custom API base stored user-side can override defaults; do not send tokens to preview/localhost in nativeproduction.
+- Protected content/layout edits must preserve formfield/contracts and same account on web/native. New admin web-only modules use platformboundary.
+- Build/delivery commands `mem:task_completion`; API/visibility invariants `mem:backend/core`.
+- Web studio routes app/admin/design.web.tsx + native fallback; team app/admin/moderators.web.tsx + native fallback. Only owner staffCRUD, capability-based designedit/publish.
+- Published config NetworkDesignProvider (Auth->Design->Theme), lib/network-designhelpers validates/clamps shared data; design schema shared/site-design.
+- components/design DesignBlocks+DesignPageBody integrate real feed/discover/messages/profiles; desktop sidebar, phone reflow; native layout unaffected. DesignPreview synthetic core content explicitly labeled, authenticated uploadedimages preview real.
+- Moderator custom image via OwnerBadge (name historical), never authority; founder D remains owneronly.
+- Source ZIP includes VisualStudio OpenFolder guide/.vscode tasks and Serena memories, not secrets. No .NET solution/nativeAPK implied.

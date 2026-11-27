@@ -1,0 +1,5 @@
+# Yerel (localhost) kullanım için: uygulamanın 3000 portunu bilgisayara açar.
+services:
+  app:
+    ports:
+      - "3000:3000"

@@ -1,0 +1,13 @@
+- server/_core/index mounts CORS then NETWORK routes and production web-dist static; frontend/API same publisheddomain.
+- CORS must allow exact NETWORK_PUBLIC_URL or published fallback even proxy internal Host differs; never wildcardcredential origins. Same-host comparison alone previously failed live login.
+- server/network routes handle selfmanagedauth/posts/users/invites/reports/chat; security hashes password+opaque tokens; permissions holds owner capabilities.
+- drizzle/schema.ts network_ tables separate preserved users starterOAuth. DB lazy getNetworkDb. TiDB TEXT defaults unsupported; use varchar for default short fields.
+- media metadata stripped/reencoded then AESGCM; keys in DB => NOT E2EE. GETmedia authenticated permission-aware.
+- Normal email signup failsclosed without SMTP; owner explicit bootstrap exception only. Staff creation added only owner-authorized.
+- Privateprofile/posts/follows/blocks enforced both DTO and media; no moderators reading DMs. Chat foreground polling2sec, not websocket.
+- Atomicinvite consumption, token expiry/oneuse, strong passwords12-256. Preserve reset/session revocation semantics.
+- Shared DB migration/test constraints `mem:task_completion`.
+- Staff/design: server/network/staff.ts owner-only creation/update; permissions.ts live DB permission resolution, never client/token trust. Moderator email exception only explicit owner-created role; members still emailverify.
+- Site design JSON LONGTEXT singleton draft/published/previous+optimisticrevision. Save notpublish. Schema migration0003 additive roles/media+tables.
+- Web design media remain accessible after uploader disabled when published; personal media retains owneractive checks. Unsaved uploads preview only uploader with design permission.
+- External links exact shared DESIGN_EXTERNAL_HOSTS; internal fixedroutes only, no arbitrarycode. Validate colorcontrast/fonts/icons/media on server.

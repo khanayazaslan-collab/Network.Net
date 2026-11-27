@@ -1,0 +1,149 @@
+// External links are exact host allowlisted; extend only after owner review.
+export const DESIGN_EXTERNAL_HOSTS = [
+  "networkapp-mxwz3qgp.manus.space",
+] as const;
+export const DESIGN_FONTS = ["sans", "serif", "rounded"] as const;
+export const DESIGN_ICONS = [
+  "home",
+  "search",
+  "add-box",
+  "chat-bubble-outline",
+  "person-outline",
+  "favorite-border",
+  "star-outline",
+  "grid-view",
+  "explore",
+  "forum",
+  "groups",
+  "photo-library",
+  "send",
+  "campaign",
+  "link",
+] as const;
+export const DESIGN_PAGES = [
+  "feed",
+  "discover",
+  "profile",
+  "messages",
+] as const;
+export const DESIGN_SLOTS = ["top", "bottom", "sidebar"] as const;
+export const STAFF_PERMISSIONS = [
+  "design.edit",
+  "design.publish",
+  "content.moderate",
+  "invites.manage",
+] as const;
+export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
+export type DesignPage = (typeof DESIGN_PAGES)[number];
+export type DesignSlot = (typeof DESIGN_SLOTS)[number];
+export type DesignIcon = (typeof DESIGN_ICONS)[number];
+export type DesignFont = (typeof DESIGN_FONTS)[number];
+export type SitePalette = {
+  background: string;
+  surface: string;
+  elevated: string;
+  text: string;
+  muted: string;
+  border: string;
+  accent: string;
+  accentSoft: string;
+  navy: string;
+  success: string;
+  error: string;
+  warning: string;
+};
+export type SiteBlock = {
+  id: string;
+  page: DesignPage;
+  slot: DesignSlot;
+  type: "ad" | "button" | "image" | "spacer" | "divider";
+  title: string;
+  url: string;
+  mediaId: number | null;
+  icon: DesignIcon;
+  height: number;
+  enabled: boolean;
+};
+export type SiteDesign = {
+  version: 1;
+  font: DesignFont;
+  radius: number;
+  light: SitePalette;
+  dark: SitePalette;
+  icons: {
+    feed: DesignIcon;
+    discover: DesignIcon;
+    compose: DesignIcon;
+    messages: DesignIcon;
+    profile: DesignIcon;
+  };
+  blocks: SiteBlock[];
+};
+export type DesignState = {
+  draft: SiteDesign;
+  published: SiteDesign;
+  previous: SiteDesign | null;
+  revision: number;
+  publishedAt: string | null;
+};
+export type StaffAccount = {
+  id: number;
+  username: string;
+  displayName: string;
+  permissions: StaffPermission[];
+  badgeMediaId: number | null;
+  disabled: boolean;
+  createdAt: string;
+};
+export const DEFAULT_SITE_DESIGN: SiteDesign = {
+  version: 1,
+  font: "sans",
+  radius: 12,
+  light: {
+    background: "#FFFFFF",
+    surface: "#FFFFFF",
+    elevated: "#F7F8FA",
+    text: "#1E293B",
+    muted: "#5B6473",
+    border: "#D8DEE7",
+    accent: "#B42335",
+    accentSoft: "#FBECEE",
+    navy: "#1F3354",
+    success: "#216243",
+    error: "#9C1B2B",
+    warning: "#7E5B0C",
+  },
+  dark: {
+    background: "#141821",
+    surface: "#1E2430",
+    elevated: "#282F3C",
+    text: "#F6F7FA",
+    muted: "#BAC2CF",
+    border: "#495366",
+    accent: "#F27680",
+    accentSoft: "#482832",
+    navy: "#A4B8DA",
+    success: "#8CC7A5",
+    error: "#F3A0AA",
+    warning: "#E7C77C",
+  },
+  icons: {
+    feed: "home",
+    discover: "search",
+    compose: "add-box",
+    messages: "chat-bubble-outline",
+    profile: "person-outline",
+  },
+  blocks: [],
+};
+/* REST below /api/network, errors {error:string}.
+GET /design -> {design:SiteDesign,revision:number} public presentation tokens, no private content.
+GET /admin/design -> DesignState (design.edit or design.publish)
+PUT /admin/design {design:SiteDesign,revision:number} -> DesignState, design.edit; 409 stale revision
+POST /admin/design/publish {revision:number} -> DesignState, design.publish; 409 stale revision
+POST /admin/design/revert {revision:number} -> DesignState, design.publish; last published rollback
+GET /admin/moderators -> {moderators:StaffAccount[]} owner only
+POST /admin/moderators {username,displayName,password,permissions:StaffPermission[],badgeMediaId?:number|null} -> {moderator:StaffAccount}, owner only
+PATCH /admin/moderators/:id {permissions?:StaffPermission[],badgeMediaId?:number|null,disabled?:boolean,displayName?:string} -> {moderator:StaffAccount}, owner only
+POST /media extends purpose to 'badge'|'design'; 'badge' owner only; 'design' design.edit only, normal member rejected.
+Existing reports/post editor actions content.moderate. Invite routes invites.manage. All network users include optional permissions:StaffPermission[],badgeMediaId:number|null. Owner has every permission, only owner has moderators CRUD. */

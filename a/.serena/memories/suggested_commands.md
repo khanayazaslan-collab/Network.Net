@@ -1,0 +1,7 @@
+- Project commands cwd /home/ubuntu/networkapp.
+- Both listeners missing: env -u CI pnpm dev as resident service. API only: env -u CI pnpm dev:server; Metro only: env -u CI pnpm dev:metro.
+- Fixed Metro8081/API3000; CI disables reload. Health: /api/health on3000; / on8081.
+- pnpm check; pnpm test; pnpm build (backend+ExpoWeb export); targeted prettier on intended files.
+- pnpm db:push generates+migrates: only additive accepted schema changes, inspect SQL first; sharedDB never fixtures.
+- scripts/check-clean-build.sh verifies isolated frozen install/web build.
+- Native APK/AAB only Dashboard accepted-source build, not EAS/release inside Sandbox.

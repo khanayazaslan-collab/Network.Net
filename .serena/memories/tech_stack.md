@@ -1,0 +1,7 @@
+- TypeScript Expo Router/React Native/NativeWind, Express REST plus starter tRPC; Drizzle mysql2 managed MySQL/TiDB.
+- Existing Expo57/React19.2/RN0.86 starter pins; do not regenerate or replace framework.
+- packageManager pnpm@9.12.0; local pnpm may differ, deployment uses pinned lockfile.
+- nativewind Babel emits react-native-css-interop/jsx-runtime: direct dependency 0.2.1 MUST remain (clean-build failure previously hidden by local hoisting).
+- esbuild backend bundles external Node packages; Expo export generates static web-dist copied into Docker runtime.
+- sharp reencodes media, storage adapter durable encrypted objects; nodemailer requires real SMTP.
+- Config public apiBaseUrl fixed published backend for native, web relative /api/network. Never bundle private env.

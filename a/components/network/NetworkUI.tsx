@@ -1,0 +1,674 @@
+import { MaterialIcons } from "@expo/vector-icons";
+import { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+  type ImageSourcePropType,
+  type KeyboardTypeOptions,
+  type TextInputProps,
+} from "react-native";
+import { useNetworkTheme } from "@/lib/network-theme";
+import {
+  fetchNetworkMedia,
+  networkMediaHeaders,
+  networkMediaUrl,
+} from "@/lib/network-api";
+
+export function NetworkScreen({
+  children,
+  scroll = false,
+  contentStyle,
+}: {
+  children: React.ReactNode;
+  scroll?: boolean;
+  contentStyle?: object;
+}) {
+  const { colors } = useNetworkTheme();
+  const content = scroll ? (
+    <ScrollView
+      contentContainerStyle={[networkUIStyles.scrollContent, contentStyle]}
+      keyboardShouldPersistTaps="handled"
+    >
+      {children}
+    </ScrollView>
+  ) : (
+    <View style={[networkUIStyles.screenContent, contentStyle]}>
+      {children}
+    </View>
+  );
+  return (
+    <View
+      style={[networkUIStyles.screen, { backgroundColor: colors.background }]}
+    >
+      {content}
+    </View>
+  );
+}
+
+export function NetworkHeader({
+  title,
+  subtitle,
+  onBack,
+  right,
+}: {
+  title: string;
+  subtitle?: string;
+  onBack?: () => void;
+  right?: React.ReactNode;
+}) {
+  const { colors, fontFamily } = useNetworkTheme();
+  return (
+    <View style={networkUIStyles.header}>
+      {onBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Geri"
+          hitSlop={8}
+          onPress={onBack}
+          style={networkUIStyles.iconButton}
+        >
+          <MaterialIcons name="arrow-back" size={22} color={colors.text} />
+        </Pressable>
+      ) : (
+        <View style={networkUIStyles.headerMark}>
+          <Text
+            style={[networkUIStyles.headerMarkText, { color: colors.accent }]}
+          >
+            N
+          </Text>
+        </View>
+      )}
+      <View style={networkUIStyles.headerCopy}>
+        <Text
+          style={[
+            networkUIStyles.headerTitle,
+            { color: colors.text, fontFamily },
+          ]}
+        >
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text
+            style={[networkUIStyles.headerSubtitle, { color: colors.muted }]}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      {right ?? <View style={networkUIStyles.headerSpacer} />}
+    </View>
+  );
+}
+
+export function NetworkCard({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: object;
+}) {
+  const { colors, radius } = useNetworkTheme();
+  return (
+    <View
+      style={[
+        networkUIStyles.card,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          borderRadius: radius,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
+export function NetworkButton({
+  label,
+  onPress,
+  kind = "primary",
+  disabled = false,
+  loading = false,
+  icon,
+  style,
+}: {
+  label: string;
+  onPress: () => void;
+  kind?: "primary" | "secondary" | "quiet" | "danger";
+  disabled?: boolean;
+  loading?: boolean;
+  icon?: React.ComponentProps<typeof MaterialIcons>["name"];
+  style?: object;
+}) {
+  const { colors, radius, fontFamily } = useNetworkTheme();
+  const palette =
+    kind === "primary"
+      ? {
+          backgroundColor: colors.accent,
+          color: colors.surface,
+          borderColor: colors.accent,
+        }
+      : kind === "danger"
+        ? {
+            backgroundColor: colors.error,
+            color: colors.surface,
+            borderColor: colors.error,
+          }
+        : kind === "secondary"
+          ? {
+              backgroundColor: colors.accentSoft,
+              color: colors.accent,
+              borderColor: colors.border,
+            }
+          : {
+              backgroundColor: "transparent",
+              color: colors.accent,
+              borderColor: "transparent",
+            };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      disabled={disabled || loading}
+      onPress={onPress}
+      style={({ pressed }) => [
+        networkUIStyles.button,
+        {
+          backgroundColor: palette.backgroundColor,
+          borderColor: palette.borderColor,
+          borderRadius: radius,
+          opacity: pressed ? 0.78 : disabled ? 0.5 : 1,
+        },
+        style,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator color={palette.color} size="small" />
+      ) : icon ? (
+        <MaterialIcons name={icon} size={18} color={palette.color} />
+      ) : null}
+      <Text
+        style={[
+          networkUIStyles.buttonText,
+          { color: palette.color, fontFamily },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function NetworkField({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  secureTextEntry,
+  keyboardType,
+  autoCapitalize = "none",
+  error,
+  multiline = false,
+  maxLength,
+  editable = true,
+  ...rest
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder?: string;
+  secureTextEntry?: boolean;
+  keyboardType?: KeyboardTypeOptions;
+  autoCapitalize?: TextInputProps["autoCapitalize"];
+  error?: string | null;
+  multiline?: boolean;
+  maxLength?: number;
+  editable?: boolean;
+} & Pick<
+  TextInputProps,
+  "textContentType" | "autoComplete" | "onSubmitEditing" | "returnKeyType"
+>) {
+  const { colors } = useNetworkTheme();
+  return (
+    <View style={networkUIStyles.fieldGroup}>
+      <Text style={[networkUIStyles.fieldLabel, { color: colors.text }]}>
+        {label}
+      </Text>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.muted}
+        secureTextEntry={secureTextEntry}
+        keyboardType={keyboardType}
+        autoCapitalize={autoCapitalize}
+        multiline={multiline}
+        maxLength={maxLength}
+        editable={editable}
+        style={[
+          networkUIStyles.input,
+          {
+            color: colors.text,
+            borderColor: error ? colors.error : colors.border,
+            backgroundColor: colors.surface,
+          },
+          multiline && networkUIStyles.multiline,
+        ]}
+        {...rest}
+      />
+      {error ? (
+        <Text
+          accessibilityRole="alert"
+          style={[networkUIStyles.errorText, { color: colors.error }]}
+        >
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function NetworkInlineMessage({
+  message,
+  kind = "error",
+}: {
+  message?: string | null;
+  kind?: "error" | "success" | "info";
+}) {
+  const { colors } = useNetworkTheme();
+  if (!message) return null;
+  const color =
+    kind === "error"
+      ? colors.error
+      : kind === "success"
+        ? colors.success
+        : colors.accent;
+  return (
+    <View
+      accessibilityRole={kind === "error" ? "alert" : "text"}
+      style={[
+        networkUIStyles.message,
+        { backgroundColor: `${color}18`, borderColor: color },
+      ]}
+    >
+      <Text style={[networkUIStyles.messageText, { color }]}>{message}</Text>
+    </View>
+  );
+}
+
+export function NetworkEmpty({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body: string;
+  action?: React.ReactNode;
+}) {
+  const { colors } = useNetworkTheme();
+  return (
+    <View style={networkUIStyles.empty}>
+      <Text style={[networkUIStyles.emptyTitle, { color: colors.text }]}>
+        {title}
+      </Text>
+      <Text style={[networkUIStyles.emptyBody, { color: colors.muted }]}>
+        {body}
+      </Text>
+      {action}
+    </View>
+  );
+}
+
+export function NetworkAvatar({
+  name,
+  mediaId,
+  size = 48,
+}: {
+  name: string;
+  mediaId: number | null;
+  size?: number;
+}) {
+  const { colors } = useNetworkTheme();
+  return (
+    <View
+      style={[
+        networkUIStyles.avatar,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: colors.accentSoft,
+          borderColor: colors.border,
+        },
+      ]}
+    >
+      {mediaId ? (
+        <NetworkImage
+          mediaId={mediaId}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+        />
+      ) : (
+        <Text
+          style={[
+            networkUIStyles.avatarText,
+            { color: colors.accent, fontSize: Math.max(14, size / 2.5) },
+          ]}
+        >
+          {name.trim().slice(0, 1).toUpperCase() || "N"}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+export function NetworkRemoteImage({
+  mediaId,
+  style,
+  accessibilityLabel = "Paylaşılan görsel",
+}: {
+  mediaId: number;
+  style?: object;
+  accessibilityLabel?: string;
+}) {
+  const [source, setSource] = useState<ImageSourcePropType | null>(null);
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    (async () => {
+      try {
+        if (Platform.OS !== "web") {
+          const uri = await networkMediaUrl(mediaId);
+          const headers = await networkMediaHeaders();
+          if (active) setSource({ uri, headers });
+          return;
+        }
+        const blob = await fetchNetworkMedia(mediaId);
+        objectUrl = URL.createObjectURL(blob);
+        if (active) setSource({ uri: objectUrl });
+      } catch {
+        if (active) setSource(null);
+      }
+    })();
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [mediaId]);
+  if (!source)
+    return (
+      <View style={[networkUIStyles.imagePlaceholder, style]}>
+        <MaterialIcons name="image" size={24} color="#736D5A" />
+      </View>
+    );
+  return (
+    <Image
+      accessibilityLabel={accessibilityLabel}
+      source={source}
+      style={style}
+      resizeMode="cover"
+    />
+  );
+}
+
+export function NetworkImage(
+  props: React.ComponentProps<typeof NetworkRemoteImage>,
+) {
+  return <NetworkRemoteImage {...props} />;
+}
+
+export function NetworkSwitchRow({
+  label,
+  description,
+  value,
+  onValueChange,
+}: {
+  label: string;
+  description?: string;
+  value: boolean;
+  onValueChange: (value: boolean) => void;
+}) {
+  const { colors } = useNetworkTheme();
+  return (
+    <View style={networkUIStyles.switchRow}>
+      <View style={networkUIStyles.switchCopy}>
+        <Text style={[networkUIStyles.switchLabel, { color: colors.text }]}>
+          {label}
+        </Text>
+        {description ? (
+          <Text
+            style={[networkUIStyles.switchDescription, { color: colors.muted }]}
+          >
+            {description}
+          </Text>
+        ) : null}
+      </View>
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        onValueChange={onValueChange}
+        trackColor={{ false: colors.border, true: colors.accent }}
+        thumbColor={colors.surface}
+      />
+    </View>
+  );
+}
+
+export function NetworkConfirm({
+  visible,
+  title,
+  body,
+  confirmLabel = "Onayla",
+  danger = false,
+  onCancel,
+  onConfirm,
+}: {
+  visible: boolean;
+  title: string;
+  body: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { colors } = useNetworkTheme();
+  const prompted = useRef(false);
+  useEffect(() => {
+    if (!visible) {
+      prompted.current = false;
+      return;
+    }
+    if (Platform.OS === "web" || prompted.current) return;
+    prompted.current = true;
+    Alert.alert(title, body, [
+      { text: "Vazgeç", style: "cancel", onPress: onCancel },
+      {
+        text: confirmLabel,
+        style: danger ? "destructive" : "default",
+        onPress: onConfirm,
+      },
+    ]);
+  }, [body, confirmLabel, danger, onCancel, onConfirm, title, visible]);
+  if (!visible) return null;
+  if (Platform.OS !== "web") return null;
+  return (
+    <Modal transparent visible animationType="fade" onRequestClose={onCancel}>
+      <View style={networkUIStyles.modalBackdrop}>
+        <View
+          style={[
+            networkUIStyles.modalCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[networkUIStyles.modalTitle, { color: colors.text }]}>
+            {title}
+          </Text>
+          <Text style={[networkUIStyles.modalBody, { color: colors.muted }]}>
+            {body}
+          </Text>
+          <View style={networkUIStyles.modalActions}>
+            <NetworkButton label="Vazgeç" kind="quiet" onPress={onCancel} />
+            <NetworkButton
+              label={confirmLabel}
+              kind={danger ? "danger" : "primary"}
+              onPress={onConfirm}
+            />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function askNativeConfirmation(
+  title: string,
+  body: string,
+  onConfirm: () => void,
+) {
+  if (Platform.OS === "web") return false;
+  Alert.alert(title, body, [
+    { text: "Vazgeç", style: "cancel" },
+    { text: "Onayla", style: "destructive", onPress: onConfirm },
+  ]);
+  return true;
+}
+
+const networkUIStyles = StyleSheet.create({
+  screen: { flex: 1 },
+  screenContent: {
+    flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 28,
+  },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 120 },
+  header: {
+    minHeight: 64,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingBottom: 12,
+  },
+  headerCopy: { flex: 1 },
+  headerTitle: { fontFamily: "serif", fontSize: 25, fontWeight: "700" },
+  headerSubtitle: { fontSize: 13, marginTop: 3 },
+  headerMark: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#1B4B5A",
+  },
+  headerMarkText: { fontFamily: "serif", fontSize: 22, fontWeight: "700" },
+  headerSpacer: { width: 34 },
+  iconButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  card: { borderWidth: 1, borderRadius: 12, padding: 16, marginBottom: 12 },
+  button: {
+    minHeight: 46,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  buttonText: { fontSize: 15, fontWeight: "700" },
+  fieldGroup: { marginBottom: 14 },
+  fieldLabel: { fontSize: 14, fontWeight: "700", marginBottom: 7 },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontSize: 16,
+  },
+  multiline: { minHeight: 110, textAlignVertical: "top" },
+  errorText: { marginTop: 5, fontSize: 13 },
+  message: { borderWidth: 1, borderRadius: 8, padding: 12, marginBottom: 14 },
+  messageText: { fontSize: 14, lineHeight: 20 },
+  empty: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 56,
+    paddingHorizontal: 20,
+  },
+  emptyTitle: {
+    fontFamily: "serif",
+    fontSize: 21,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  emptyBody: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: "center",
+    marginTop: 8,
+    maxWidth: 310,
+  },
+  emptyAction: { marginTop: 18 },
+  avatar: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  avatarText: { fontWeight: "800" },
+  imagePlaceholder: {
+    backgroundColor: "#E6DCC4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  switchRow: {
+    minHeight: 64,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 8,
+  },
+  switchCopy: { flex: 1 },
+  switchLabel: { fontSize: 15, fontWeight: "700" },
+  switchDescription: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.42)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 22,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 420,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 20,
+  },
+  modalTitle: { fontFamily: "serif", fontSize: 22, fontWeight: "700" },
+  modalBody: { fontSize: 15, lineHeight: 22, marginTop: 8 },
+  modalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 18,
+  },
+  scroll: { flex: 1 },
+});
