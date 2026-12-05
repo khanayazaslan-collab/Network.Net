@@ -116,7 +116,10 @@ export function parseNetworkToken(
   return /^[^\s/?#]{8,512}$/.test(input) ? input : null;
 }
 
-const PALETTE_TR: Record<string, string> = { light: "açık tema", dark: "koyu tema" };
+const PALETTE_TR: Record<string, string> = {
+  light: "açık tema",
+  dark: "koyu tema",
+};
 const COLOR_TR: Record<string, string> = {
   text: "metin",
   muted: "soluk metin",
@@ -137,8 +140,10 @@ export function designReasonMessage(reason: string): string {
   if (color)
     return `${PALETTE_TR[color[1]]} için "${color[2]}" rengi geçerli bir renk kodu değil (#RRGGBB olmalı).`;
   const known: Record<string, string> = {
-    unsafe_url: "Bağlantı geçersiz. Siteye ait bir sayfa (/ , /discover, /compose, /rooms, /messages, /profile) ya da izinli bir https adresi yaz; boşluk ve özel karakter olmasın.",
-    unapproved_external_host: "Bu dış site adresine bağlantı verilemez; yalnızca izin verilen adresler kullanılabilir. Siteye ait sayfa yolu (ör. /rooms) kullan.",
+    unsafe_url:
+      "Bağlantı geçersiz. Siteye ait bir sayfa (/ , /discover, /compose, /rooms, /messages, /profile) ya da izinli bir https adresi yaz; boşluk ve özel karakter olmasın.",
+    unapproved_external_host:
+      "Bu dış site adresine bağlantı verilemez; yalnızca izin verilen adresler kullanılabilir. Siteye ait sayfa yolu (ör. /rooms) kullan.",
     button_url_required: "Buton bloğu için bağlantı yazman gerekiyor.",
     block_height: "Blok yüksekliği 16 ile 600 arasında olmalı.",
     block_title: "Blok başlığı en fazla 240 karakter olabilir.",
@@ -152,13 +157,19 @@ export function designReasonMessage(reason: string): string {
 }
 
 const API_ERROR_TR: Record<string, string> = {
+  internal_error:
+    "Sunucuda beklenmeyen bir sorun oluştu. Lütfen biraz sonra tekrar dene.",
+  database_not_ready:
+    "Veritabanı bağlantısı hazır değil. Sunucu ayarları kontrol ediliyor.",
   captcha_unavailable:
     "Güvenli kayıt şu anda yapılandırılmamış. CAPTCHA anahtarları eklenince tekrar dene.",
   request_too_large: "İstek izin verilen boyuttan büyük.",
   invalid_request_body: "İstek verisi okunamadı; lütfen tekrar dene.",
   wrong_password: "Kulüp parolası doğru değil.",
-  too_many_attempts: "Çok fazla yanlış parola denendi. 10 dakika sonra tekrar dene.",
-  premium_club_required: "Kulüp kurmak için NETWORKER veya üzeri premium plan gerekir.",
+  too_many_attempts:
+    "Çok fazla yanlış parola denendi. 10 dakika sonra tekrar dene.",
+  premium_club_required:
+    "Kulüp kurmak için NETWORKER veya üzeri premium plan gerekir.",
   invalid_credentials:
     "E-posta/kullanıcı adı veya parola eşleşmedi. Bilgileri kontrol edip tekrar dene.",
   premium_room_required:
@@ -169,7 +180,8 @@ const API_ERROR_TR: Record<string, string> = {
     "Dosya sınırı aşıldı. Profil fotoğrafı 50 MB, profil GIF'i 100 MB, kapak 100 MB, diğer görseller 5 MB olabilir.",
   animated_limits:
     "Hareketli görsel çok büyük: en çok 2000×2000 piksel, 400 kare ve toplam 150 milyon piksel olabilir. Boyutunu küçült.",
-  media_type_mismatch: "Dosya türü desteklenmiyor ya da uzantısı içeriğiyle uyuşmuyor.",
+  media_type_mismatch:
+    "Dosya türü desteklenmiyor ya da uzantısı içeriğiyle uyuşmuyor.",
   media_decode_failed: "Görsel dosyası okunamadı, bozuk olabilir.",
   media_dimensions_too_large: "Görselin boyutları çok büyük.",
   media_reencode_failed: "Görsel işlenemedi. Başka bir dosya dene.",

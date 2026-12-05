@@ -151,6 +151,7 @@ export type NetworkBoardItem = {
   createdAt: string;
 };
 export type NetworkStatus = {
+  databaseReady: boolean;
   initialized: boolean;
   mailReady: boolean;
   captchaRequired: boolean;

@@ -39,7 +39,7 @@ export function NetworkStatusCard({ compact = false }: { compact?: boolean }) {
           : error
             ? error
             : status
-              ? `Sürüm ${status.version} · ${status.initialized ? "veritabanı hazır" : "kurulum bekleniyor"}`
+              ? `Sürüm ${status.version} · ${!status.databaseReady ? "veritabanı bağlantısı yok" : status.initialized ? "veritabanı hazır" : "ilk kurulum bekleniyor"}`
               : "Sunucuya bağlanılamadı."}
       </Text>
       {serverAddress ? (
