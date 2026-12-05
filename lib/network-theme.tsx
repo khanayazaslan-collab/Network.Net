@@ -66,6 +66,7 @@ export function NetworkThemeProvider({
 
   const colors = design[scheme] ?? NETWORK_COLORS[scheme];
   useEffect(() => {
+    Appearance.setColorScheme?.(scheme);
     if (Platform.OS === "web" && typeof document !== "undefined") {
       document.documentElement.dataset.networkTheme = scheme;
       const meta = document.querySelector('meta[name="theme-color"]');

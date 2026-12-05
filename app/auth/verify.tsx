@@ -1,5 +1,5 @@
 import { Link, useLocalSearchParams } from "expo-router";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Text, View } from "react-native";
 import { AuthShell } from "@/components/network/AuthShell";
 import {
@@ -9,82 +9,85 @@ import {
 } from "@/components/network/NetworkUI";
 import {
   apiErrorMessage,
-  parseNetworkToken,
   resendVerification,
   verifyEmail,
 } from "@/lib/network-api";
 import { useNetworkTheme } from "@/lib/network-theme";
-import { useIncomingNetworkToken } from "@/lib/network-links";
 import { useNetworkAuth } from "@/lib/network-auth";
 
 export default function VerifyScreen() {
   const { colors } = useNetworkTheme();
   const { status } = useNetworkAuth();
-  const params = useLocalSearchParams<{
-    token?: string;
-    emailToken?: string;
-    verify?: string;
-  }>();
-  const [token, setToken] = useState(
-    useMemo(
-      () =>
-        parseNetworkToken(params.token ?? params.emailToken ?? params.verify) ??
-        "",
-      [params.token, params.emailToken, params.verify],
-    ),
+  const params = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = useState(
+    typeof params.email === "string" ? params.email : "",
   );
-  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  useIncomingNetworkToken((incoming) => setToken(incoming));
+
   const submit = async () => {
     setError(null);
     setMessage(null);
-    const parsed = parseNetworkToken(token);
-    if (!parsed) return setError("Doğrulama kodu veya tam bağlantı gerekli.");
+    if (!email.trim()) return setError("E-posta adresin gerekli.");
+    if (!/^\d{6}$/.test(code))
+      return setError("E-postana gönderilen 6 haneli kodu gir.");
     setLoading(true);
     try {
-      const result = await verifyEmail(parsed);
-      setMessage(
-        result.message || "E-posta doğrulandı. Şimdi giriş yapabilirsin.",
-      );
+      const result = await verifyEmail(email.trim().toLowerCase(), code);
+      setMessage(result.message || "E-posta doğrulandı. Şimdi giriş yapabilirsin.");
+      setCode("");
     } catch (cause) {
       setError(apiErrorMessage(cause, "E-posta doğrulanamadı."));
     } finally {
       setLoading(false);
     }
   };
+
   const resend = async () => {
     setError(null);
     setMessage(null);
     if (!email.trim())
-      return setError(
-        "Doğrulama bağlantısını yeniden göndermek için e-posta gerekli.",
-      );
+      return setError("Yeni doğrulama kodu göndermek için e-posta gerekli.");
     setLoading(true);
     try {
       const result = await resendVerification(email.trim().toLowerCase());
-      setMessage(result.message || "İstek alındı.");
+      setMessage(result.message || "E-postanı yeni kod için kontrol et.");
+      setCode("");
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Bağlantı yeniden gönderilemedi."));
+      setError(apiErrorMessage(cause, "Kod yeniden gönderilemedi."));
     } finally {
       setLoading(false);
     }
   };
+
   return (
     <AuthShell
       title="E-postanı doğrula."
-      subtitle="Gelen kutundaki bağlantıyı açabilir veya kodu/tam bağlantıyı buraya yapıştırabilirsin."
+      subtitle="E-postana gönderilen 6 haneli kodu web sitesinde veya uygulamada gir. Kod 10 dakika geçerlidir."
     >
       <NetworkInlineMessage message={error} />
       <NetworkInlineMessage message={message} kind="success" />
       <NetworkField
-        label="Doğrulama kodu veya tam bağlantı"
-        value={token}
-        onChangeText={setToken}
-        placeholder="Bağlantıyı yapıştır"
-        autoCapitalize="none"
+        label="E-posta"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="sen@ornek.com"
+        keyboardType="email-address"
+        textContentType="emailAddress"
+        autoComplete="email"
+      />
+      <NetworkField
+        label="6 haneli doğrulama kodu"
+        value={code}
+        onChangeText={(value) => setCode(value.replace(/\D/g, "").slice(0, 6))}
+        placeholder="000000"
+        keyboardType="number-pad"
+        maxLength={6}
+        autoComplete="one-time-code"
+        onSubmitEditing={submit}
+        returnKeyType="go"
       />
       <NetworkButton
         label="E-postayı doğrula"
@@ -108,17 +111,10 @@ export default function VerifyScreen() {
             marginBottom: 8,
           }}
         >
-          Bağlantı gelmedi mi?
+          Kod gelmedi mi?
         </Text>
-        <NetworkField
-          label="E-posta"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="sen@ornek.com"
-          keyboardType="email-address"
-        />
         <NetworkButton
-          label="Bağlantıyı yeniden gönder"
+          label="Yeni kod gönder"
           kind="secondary"
           onPress={resend}
           loading={loading}

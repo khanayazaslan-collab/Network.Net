@@ -133,18 +133,20 @@ export default function ProfileDetailScreen() {
                   key={post.id}
                   post={post}
                   onLike={async () => {
-                    const result = await toggleLike(post.id);
-                    setPosts((items) =>
-                      items.map((item) =>
-                        item.id === post.id
-                          ? {
-                              ...item,
-                              liked: result.liked,
-                              likeCount: result.likeCount,
-                            }
-                          : item,
-                      ),
-                    );
+                    try {
+                      const result = await toggleLike(post.id);
+                      setPosts((items) =>
+                        items.map((item) =>
+                          item.id === post.id
+                            ? { ...item, liked: result.liked, likeCount: result.likeCount }
+                            : item,
+                        ),
+                      );
+                      return true;
+                    } catch (cause) {
+                      setError(apiErrorMessage(cause, "Beğeni güncellenemedi."));
+                      return false;
+                    }
                   }}
                   onReport={() => setReportOpen(true)}
                 />

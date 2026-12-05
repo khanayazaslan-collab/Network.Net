@@ -1,10 +1,11 @@
 import { DesignBlocks } from "@/components/design/DesignBlocks";
 import { DesignPageBody } from "@/components/design/DesignPageBody";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import type { NetworkUser } from "@shared/network";
+import type { NetworkPost, NetworkUser } from "@shared/network";
 import { MemberRow } from "@/components/network/MemberRow";
+import { PostCard } from "@/components/network/PostCard";
 import {
   NetworkButton,
   NetworkCard,
@@ -20,6 +21,7 @@ import {
   blockUser,
   discover,
   followUser,
+  toggleLike,
 } from "@/lib/network-api";
 import { useNetworkTheme } from "@/lib/network-theme";
 export default function DiscoverScreen() {
@@ -27,22 +29,37 @@ export default function DiscoverScreen() {
   const { colors, fontFamily } = useNetworkTheme();
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState<NetworkUser[]>([]);
+  const [posts, setPosts] = useState<NetworkPost[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [blockTarget, setBlockTarget] = useState<NetworkUser | null>(null);
   const [reportTarget, setReportTarget] = useState<NetworkUser | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const search = async () => {
+  const search = useCallback(async (term: string) => {
     setError(null);
     setNotice(null);
     setLoading(true);
     try {
-      const result = await discover(query.trim());
-      setUsers(result.users);
+      const result = await discover(term);
+      setUsers(term.trim() ? result.users : []);
+      setPosts(result.posts);
     } catch (cause) {
       setError(apiErrorMessage(cause, "Arama yapılamadı."));
     } finally {
       setLoading(false);
+    }
+  }, []);
+  useEffect(() => { void search(""); }, [search]);
+  const like = async (post: NetworkPost) => {
+    try {
+      const result = await toggleLike(post.id);
+      setPosts((items) => items.map((item) => item.id === post.id
+        ? { ...item, liked: result.liked, likeCount: result.likeCount }
+        : item));
+      return true;
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Beğeni güncellenemedi."));
+      return false;
     }
   };
   const follow = async (member: NetworkUser) => {
@@ -74,6 +91,7 @@ export default function DiscoverScreen() {
   return (
     <NetworkScreen scroll>
       <NetworkHeader title="Keşfet" subtitle="Davetli üyeleri bul" />
+      <NetworkButton label="Arkadaşlarla ortak akış oluştur" kind="secondary" onPress={() => router.push("/shared-feeds" as never)} style={{ marginBottom: 10 }} />
       <DesignBlocks page="discover" slot="top" />
       <DesignPageBody page="discover">
         <NetworkField
@@ -81,20 +99,21 @@ export default function DiscoverScreen() {
           value={query}
           onChangeText={setQuery}
           placeholder="İsim veya e-posta"
-          onSubmitEditing={search}
+          onSubmitEditing={() => search(query.trim())}
           returnKeyType="search"
         />
         <NetworkButton
           label="Ara"
-          onPress={search}
+          onPress={() => search(query.trim())}
           loading={loading}
           icon="search"
         />
         <NetworkInlineMessage message={error} />
         <NetworkInlineMessage message={notice} kind="success" />
+        {!loading && !query.trim() ? <Text style={{ color: colors.muted, lineHeight: 20, marginTop: 10 }}>Üyeleri aramak için ad veya kullanıcı adı gir. Gönderi keşfi aşağıda ayrı gösterilir.</Text> : null}
         {loading ? (
           <ActivityIndicator color={colors.accent} style={{ marginTop: 28 }} />
-        ) : users.length === 0 ? (
+        ) : users.length === 0 && query.trim().length > 0 && posts.length === 0 ? (
           <View style={{ paddingTop: 32 }}>
             <Text
               style={{
@@ -118,7 +137,7 @@ export default function DiscoverScreen() {
               gösterilir.
             </Text>
           </View>
-        ) : (
+        ) : users.length > 0 ? (
           <NetworkCard style={{ marginTop: 18 }}>
             {users.map((member) => (
               <View
@@ -162,7 +181,7 @@ export default function DiscoverScreen() {
               </View>
             ))}
           </NetworkCard>
-        )}
+        ) : null}
         {users.length > 0 ? (
           <NetworkButton
             label="Üyeye dokunarak profili aç"
@@ -171,6 +190,32 @@ export default function DiscoverScreen() {
             style={{ marginTop: 6 }}
           />
         ) : null}
+        <Text
+          style={{
+            color: colors.text,
+            fontFamily,
+            fontSize: 21,
+            fontWeight: "700",
+            marginTop: 28,
+            marginBottom: 12,
+          }}
+        >
+          Gönderiler
+        </Text>
+        {!loading && posts.length === 0 ? (
+          <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 22 }}>
+            Keşfedilecek gönderi bulunamadı.
+          </Text>
+        ) : (
+          posts.map((post) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              onLike={() => like(post)}
+              onAuthorPress={() => router.push(`/profile/${post.author.id}`)}
+            />
+          ))
+        )}
       </DesignPageBody>
       <DesignBlocks page="discover" slot="bottom" />
       <NetworkConfirm

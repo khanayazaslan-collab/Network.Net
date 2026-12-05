@@ -31,16 +31,19 @@ async function sendTokenMail(options: {
   kind: "verify" | "reset";
 }): Promise<void> {
   const config = getNetworkConfig();
-  const link = buildMailLink(options.kind, options.token);
+  const link =
+    options.kind === "reset"
+      ? buildMailLink(options.kind, options.token)
+      : null;
   const subject =
     options.kind === "verify"
-      ? "Verify your NETWORK email"
+      ? "NETWORK e-posta doğrulama kodu"
       : "Reset your NETWORK password";
   const action =
     options.kind === "verify"
       ? "verify your email address"
       : "reset your password";
-  const expiry = options.kind === "verify" ? "24 hours" : "1 hour";
+  const expiry = options.kind === "verify" ? "10 dakika" : "1 hour";
   const body = link
     ? [
         `Use this link to ${action} (it expires in ${expiry}):`,
@@ -48,12 +51,21 @@ async function sendTokenMail(options: {
         "",
         "If you did not request this, you can ignore this email.",
       ].join("\n")
-    : [
-        `Use this one-time code in the NETWORK app to ${action} (it expires in ${expiry}):`,
-        options.token,
-        "",
-        "If you did not request this, you can ignore this email.",
-      ].join("\n");
+    : options.kind === "verify"
+      ? [
+          "NETWORK hesabını doğrulamak için bu 6 haneli kodu web sitesine veya uygulamaya gir:",
+          "",
+          options.token,
+          "",
+          `Kod ${expiry} içinde sona erer ve yalnızca bir kez kullanılabilir.`,
+          "Bu hesabı sen oluşturmadıysan bu e-postayı yok sayabilirsin.",
+        ].join("\n")
+      : [
+          `Use this one-time code in the NETWORK app to ${action} (it expires in ${expiry}):`,
+          options.token,
+          "",
+          "If you did not request this, you can ignore this email.",
+        ].join("\n");
 
   await getTransporter().sendMail({
     from: config!.smtpFrom,

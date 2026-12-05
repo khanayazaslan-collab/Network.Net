@@ -12,6 +12,9 @@ export type RoomMember = {
   id: number;
   displayName: string;
   avatarId: number | null;
+  role?: "member" | "admin" | "owner" | "moderator";
+  forcedAudioOff?: boolean;
+  forcedVideoOff?: boolean;
 };
 export type RoomSummary = {
   id: string;
@@ -35,14 +38,36 @@ export type IncomingSignal = {
   payload: string;
 };
 
+export type RoomIceServer = {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+};
+export type RoomHighlight = {
+  id: number;
+  roomId: string;
+  creatorId: number;
+  creatorName: string;
+  title: string;
+  body: string;
+  createdAt: string;
+};
+
+export const getRoomIceServers = () =>
+  networkRequest<{ iceServers: RoomIceServer[]; turnConfigured: boolean }>("/rooms/ice-servers");
+
 export const listRooms = () =>
   networkRequest<{ rooms: RoomSummary[] }>("/rooms");
 
-export const createRoom = (name: string, kind: RoomKind, password?: string) =>
-  networkRequest<{ room: RoomSummary }>("/rooms", {
-    method: "POST",
-    body: JSON.stringify(password ? { name, kind, password } : { name, kind }),
-  });
+export const createRoom = (
+  name: string,
+  kind: RoomKind,
+  password?: string,
+  clubId?: number,
+) => networkRequest<{ room: RoomSummary }>("/rooms", {
+  method: "POST",
+  body: JSON.stringify({ name, kind, ...(password ? { password } : {}), ...(clubId ? { clubId } : {}) }),
+});
 
 export const joinRoom = (id: string, password?: string) =>
   networkRequest<{ room: RoomSummary }>(`/rooms/${id}/join`, {
@@ -58,6 +83,34 @@ export const sendRoomMessage = (id: string, text: string) =>
 
 export const leaveRoom = (id: string) =>
   networkRequest<{ ok: boolean }>(`/rooms/${id}/leave`, { method: "POST" });
+
+export const closeRoom = (id: string) =>
+  networkRequest<{ ok: boolean }>(`/rooms/${id}/close`, { method: "POST" });
+
+export const getRoomHighlights = (id: string) =>
+  networkRequest<{ highlights: RoomHighlight[] }>(`/rooms/${encodeURIComponent(id)}/highlights`);
+
+export const createRoomHighlight = (id: string, title: string, body: string) =>
+  networkRequest<{ highlightId: number }>(`/rooms/${encodeURIComponent(id)}/highlights`, {
+    method: "POST",
+    body: JSON.stringify({ title, body }),
+  });
+
+export const kickRoomParticipant = (id: string, accountId: number) =>
+  networkRequest<{ ok: boolean }>(
+    `/rooms/${id}/participants/${accountId}/kick`,
+    { method: "POST" },
+  );
+
+export const setRoomParticipantMedia = (
+  id: string,
+  accountId: number,
+  input: { audioOff?: boolean; videoOff?: boolean },
+) =>
+  networkRequest<{ participant: RoomMember }>(
+    `/rooms/${id}/participants/${accountId}/media`,
+    { method: "PATCH", body: JSON.stringify(input) },
+  );
 
 export const syncRoom = (
   id: string,

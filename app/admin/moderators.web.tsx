@@ -293,7 +293,7 @@ export default function ModeratorManagement() {
             ) : null}
           </View>
           <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>
-            PNG / JPEG / WebP, en fazla 5 MiB. Tercihen kare, şeffaf PNG. SVG ve
+            PNG / JPEG / WebP, en fazla 5 MB. Tercihen kare, şeffaf PNG. SVG ve
             çalıştırılabilir dosya kabul edilmez.
           </Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
@@ -364,6 +364,7 @@ export default function ModeratorManagement() {
                           "design.edit": "Tasarım",
                           "design.publish": "Yayın",
                           "content.moderate": "İçerik",
+                          "accounts.moderate": "Hesaplar",
                           "invites.manage": "Davetler",
                         })[p],
                     )

@@ -152,10 +152,21 @@ export function designReasonMessage(reason: string): string {
 }
 
 const API_ERROR_TR: Record<string, string> = {
+  captcha_unavailable:
+    "Güvenli kayıt şu anda yapılandırılmamış. CAPTCHA anahtarları eklenince tekrar dene.",
+  request_too_large: "İstek izin verilen boyuttan büyük.",
+  invalid_request_body: "İstek verisi okunamadı; lütfen tekrar dene.",
+  wrong_password: "Kulüp parolası doğru değil.",
+  too_many_attempts: "Çok fazla yanlış parola denendi. 10 dakika sonra tekrar dene.",
+  premium_club_required: "Kulüp kurmak için NETWORKER veya üzeri premium plan gerekir.",
+  invalid_credentials:
+    "E-posta/kullanıcı adı veya parola eşleşmedi. Bilgileri kontrol edip tekrar dene.",
+  premium_room_required:
+    "Görüntülü oda kurmak için NETTER veya üzeri premium plan gerekir.",
   premium_required:
-    "Hareketli görsel (GIF / hareketli WebP) yalnızca premium ve yönetici hesaplarda kullanılabilir.",
+    "Hareketli profil görseli yalnızca yönetici, moderatör veya premium hesaplarda kullanılabilir.",
   media_too_large:
-    "Dosya çok büyük. Avatar en fazla 10 MiB, kapak en fazla 25 MiB, diğer görseller 5 MiB olabilir.",
+    "Dosya sınırı aşıldı. Profil fotoğrafı 50 MB, profil GIF'i 100 MB, kapak 100 MB, diğer görseller 5 MB olabilir.",
   animated_limits:
     "Hareketli görsel çok büyük: en çok 2000×2000 piksel, 400 kare ve toplam 150 milyon piksel olabilir. Boyutunu küçült.",
   media_type_mismatch: "Dosya türü desteklenmiyor ya da uzantısı içeriğiyle uyuşmuyor.",

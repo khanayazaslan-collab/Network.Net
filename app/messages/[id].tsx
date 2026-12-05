@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MaterialIcons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
   AppState,
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   Text,
   View,
 } from "react-native";
@@ -17,10 +19,11 @@ import {
   NetworkInlineMessage,
   NetworkScreen,
 } from "@/components/network/NetworkUI";
-import { apiErrorMessage, getMessages, sendMessage } from "@/lib/network-api";
+import { addSharedBoardItem, apiErrorMessage, getMessages, sendMessage, startDirectCall } from "@/lib/network-api";
 import { useNetworkAuth } from "@/lib/network-auth";
 import { useNetworkTheme } from "@/lib/network-theme";
 import { safeBack } from "@/lib/safe-back";
+import { playNetworkEffect } from "@/lib/network-effects";
 export default function ConversationScreen() {
   const router = useRouter();
   const { colors } = useNetworkTheme();
@@ -32,6 +35,8 @@ export default function ConversationScreen() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [savingMessageId, setSavingMessageId] = useState<number | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const load = useCallback(
     async (initial = false) => {
@@ -118,6 +123,25 @@ export default function ConversationScreen() {
       controllerRef.current = null;
     }
   };
+  const call = async (kind: "voice" | "video") => {
+    setError(null);
+    try {
+      const result = await startDirectCall(conversationId, kind);
+      playNetworkEffect("call");
+      router.push(`/room/${result.roomId}` as never);
+    } catch (cause) {
+      setError(apiErrorMessage(cause, kind === "video" ? "Görüntülü arama başlatılamadı." : "Sesli arama başlatılamadı."));
+    }
+  };
+  const saveMessage = async (message: NetworkMessage) => {
+    if (savingMessageId !== null) return;
+    setSavingMessageId(message.id); setError(null); setNotice(null);
+    try {
+      await addSharedBoardItem("conversation", conversationId, { title: "Sohbetten not", note: message.body.slice(0, 500) });
+      setNotice("Mesaj ortak panoya eklendi.");
+    } catch (cause) { setError(apiErrorMessage(cause, "Mesaj panoya eklenemedi.")); }
+    finally { setSavingMessageId(null); }
+  };
   return (
     <NetworkScreen>
       <KeyboardAvoidingView
@@ -129,8 +153,22 @@ export default function ConversationScreen() {
             title="Sohbet"
             subtitle="Yakın gerçek zamanlı HTTP delta polling · websocket değil"
             onBack={() => safeBack(router)}
+            right={
+              <View style={{ flexDirection: "row", gap: 4 }}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Sesli ara" onPress={() => void call("voice")} style={{ minWidth: 42, minHeight: 42, alignItems: "center", justifyContent: "center" }}>
+                  <MaterialIcons name="call" size={21} color={colors.accent} />
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Görüntülü ara" onPress={() => void call("video")} style={{ minWidth: 42, minHeight: 42, alignItems: "center", justifyContent: "center" }}>
+                  <MaterialIcons name="videocam" size={22} color={colors.accent} />
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Ortak panoyu aç" onPress={() => router.push(`/boards/conversation/${conversationId}` as never)} style={{ minWidth: 42, minHeight: 42, alignItems: "center", justifyContent: "center" }}>
+                  <MaterialIcons name="bookmark-border" size={22} color={colors.accent} />
+                </Pressable>
+              </View>
+            }
           />
           <NetworkInlineMessage message={error} />
+          <NetworkInlineMessage message={notice} kind="success" />
           {loading ? (
             <ActivityIndicator
               color={colors.accent}
@@ -162,11 +200,17 @@ export default function ConversationScreen() {
                     marginVertical: 4,
                   }}
                 >
-                  <Text
-                    style={{ color: colors.text, fontSize: 15, lineHeight: 21 }}
-                  >
-                    {item.body}
-                  </Text>
+                  {(() => {
+                    const match = /^\[\[network-call:(voice|video):([a-f0-9]{12})\]\]$/.exec(item.body);
+                    if (match) return (
+                      <Pressable accessibilityRole="button" onPress={() => router.push(`/room/${match[2]}` as never)} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42 }}>
+                        <MaterialIcons name={match[1] === "video" ? "videocam" : "call"} size={20} color={colors.accent} />
+                        <Text style={{ color: colors.text, fontWeight: "800" }}>{item.senderId === user?.id ? "Aramaya dön" : match[1] === "video" ? "Gelen görüntülü arama · Katıl" : "Gelen sesli arama · Katıl"}</Text>
+                      </Pressable>
+                    );
+                    return <Text style={{ color: colors.text, fontSize: 15, lineHeight: 21 }}>{item.body}</Text>;
+                  })()}
+                  {!/^\[\[network-call:(voice|video):[a-f0-9]{12}\]\]$/.test(item.body) ? <Pressable accessibilityRole="button" disabled={savingMessageId !== null} onPress={() => void saveMessage(item)} style={{ alignSelf: "flex-start", minHeight: 34, justifyContent: "center", paddingHorizontal: 4 }}><Text style={{ color: colors.accent, fontSize: 12, fontWeight: "700" }}>{savingMessageId === item.id ? "Ekleniyor…" : "Ortak panoya kaydet"}</Text></Pressable> : null}
                   <Text
                     style={{ color: colors.muted, fontSize: 11, marginTop: 4 }}
                   >

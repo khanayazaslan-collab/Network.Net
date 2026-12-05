@@ -1,11 +1,25 @@
-import { Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Platform, Text, View } from "react-native";
 import { useNetworkAuth } from "@/lib/network-auth";
+import { getNetworkApiBaseUrl } from "@/lib/network-api";
 import { useNetworkTheme } from "@/lib/network-theme";
 import { NetworkCard } from "./NetworkUI";
 
 export function NetworkStatusCard({ compact = false }: { compact?: boolean }) {
   const { status, authState, error } = useNetworkAuth();
   const { colors } = useNetworkTheme();
+  const [serverAddress, setServerAddress] = useState("");
+  useEffect(() => {
+    void getNetworkApiBaseUrl()
+      .then((base) => {
+        const pageOrigin =
+          Platform.OS === "web" && typeof window !== "undefined"
+            ? window.location.origin
+            : "";
+        setServerAddress(base || pageOrigin);
+      })
+      .catch(() => setServerAddress(""));
+  }, []);
   if (authState === "loading") return null;
   return (
     <NetworkCard style={{ backgroundColor: colors.elevated }}>
@@ -28,6 +42,19 @@ export function NetworkStatusCard({ compact = false }: { compact?: boolean }) {
               ? `Sürüm ${status.version} · ${status.initialized ? "veritabanı hazır" : "kurulum bekleniyor"}`
               : "Sunucuya bağlanılamadı."}
       </Text>
+      {serverAddress ? (
+        <Text
+          selectable
+          style={{
+            color: colors.muted,
+            fontSize: 12,
+            lineHeight: 17,
+            marginTop: 3,
+          }}
+        >
+          Sunucu: {serverAddress}
+        </Text>
+      ) : null}
       {status && !status.mailReady ? (
         <Text
           style={{

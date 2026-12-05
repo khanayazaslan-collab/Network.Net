@@ -3,15 +3,17 @@ import { Redirect, Tabs, usePathname, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   Platform,
   Pressable,
   Text,
   View,
+  type ColorValue,
 } from "react-native";
 import { useNetworkAuth } from "@/lib/network-auth";
 import { useNetworkDesign } from "@/lib/network-design";
 import { useNetworkTheme } from "@/lib/network-theme";
-import { useWebShell, WebShell } from "@/components/network/WebShell";
+import { useWebShell } from "@/components/network/WebShell";
 
 const TAB_LABELS: Record<string, string> = {
   "/": "Akış",
@@ -102,7 +104,6 @@ export default function TabLayout() {
     );
   if (authState !== "authenticated") return <Redirect href="/auth/login" />;
   return (
-    <WebShellGate shell={shell}>
     <View style={{ flex: 1 }}>
     <Tabs
       screenOptions={{
@@ -125,57 +126,39 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Akış",
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name={design.icons.feed} color={color} size={size} />
-          ),
+          tabBarIcon: ({ color, size, focused }) => <AnimatedTabIcon name={design.icons.feed} color={color} size={size} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="discover"
         options={{
           title: "Keşfet",
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons
-              name={design.icons.discover}
-              color={color}
-              size={size}
-            />
-          ),
+          tabBarIcon: ({ color, size, focused }) => <AnimatedTabIcon name={design.icons.discover} color={color} size={size} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="compose"
         options={{
           title: "Paylaş",
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons
-              name={design.icons.compose}
-              color={color}
-              size={size}
-            />
-          ),
+          href: null,
+          tabBarIcon: ({ color, size, focused }) => <AnimatedTabIcon name={design.icons.compose} color={color} size={size} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="rooms"
         options={{
           title: "Odalar",
-          href: Platform.OS === "web" ? undefined : null,
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="forum" color={color} size={size} />
-          ),
+          href: null,
+          tabBarIcon: ({ color, size, focused }) => <AnimatedTabIcon name="forum" color={color} size={size} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="messages"
         options={{
           title: "Mesajlar",
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons
-              name={design.icons.messages}
-              color={color}
-              size={size}
-            />
+          href: null,
+          tabBarIcon: ({ color, size, focused }) => (
+            <AnimatedTabIcon name={design.icons.messages} color={color} size={size} focused={focused} />
           ),
         }}
       />
@@ -183,28 +166,34 @@ export default function TabLayout() {
         name="profile"
         options={{
           title: "Profil",
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons
-              name={design.icons.profile}
-              color={color}
-              size={size}
-            />
-          ),
+          tabBarIcon: ({ color, size, focused }) => <AnimatedTabIcon name={design.icons.profile} color={color} size={size} focused={focused} />,
         }}
       />
     </Tabs>
     <BackToPreviousTab />
     </View>
-    </WebShellGate>
   );
 }
 
-function WebShellGate({
-  shell,
-  children,
+function AnimatedTabIcon({
+  name,
+  color,
+  size,
+  focused,
 }: {
-  shell: boolean;
-  children: React.ReactNode;
+  name: React.ComponentProps<typeof MaterialIcons>["name"];
+  color: ColorValue;
+  size: number;
+  focused: boolean;
 }) {
-  return shell ? <WebShell>{children}</WebShell> : <>{children}</>;
+  const scale = useRef(new Animated.Value(focused ? 1.08 : 1)).current;
+  useEffect(() => {
+    Animated.spring(scale, { toValue: focused ? 1.08 : 1, useNativeDriver: true, speed: 18, bounciness: 7 }).start();
+  }, [focused, scale]);
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <MaterialIcons name={name} color={color} size={size} />
+    </Animated.View>
+  );
 }
+

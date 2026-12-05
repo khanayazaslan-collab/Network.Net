@@ -17,14 +17,19 @@ import {
 import { MaterialIcons } from "@expo/vector-icons";
 import { NetworkAvatar } from "@/components/network/NetworkUI";
 import { RoomsSidebar } from "@/components/network/RoomsSidebar";
-import { ROOM } from "@/components/network/rooms-theme";
+import { useRoomPalette } from "@/components/network/rooms-theme";
 import { apiErrorMessage } from "@/lib/network-api";
+import { playNetworkEffect } from "@/lib/network-effects";
 import { useNetworkAuth } from "@/lib/network-auth";
 import {
+  closeRoom,
+  kickRoomParticipant,
   joinRoom,
+  getRoomIceServers,
   leaveRoom,
   listRooms,
   sendRoomMessage,
+  setRoomParticipantMedia,
   type RoomMessage,
   syncRoom,
   type IncomingSignal,
@@ -60,9 +65,10 @@ function DockButton({
   onPress: () => void;
   tone?: "neutral" | "off" | "danger";
 }) {
+  const ROOM = useRoomPalette();
   const background =
-    tone === "danger" ? ROOM.danger : tone === "off" ? "#FFFFFF" : ROOM.panel2;
-  const color = tone === "off" ? "#15172B" : "#FFFFFF";
+    tone === "danger" ? ROOM.danger : tone === "off" ? ROOM.panel2 : ROOM.accent;
+  const color = tone === "off" ? ROOM.text : "#FFFFFF";
   return (
     <Pressable
       accessibilityRole="button"
@@ -103,6 +109,7 @@ function StreamTile({
   height: number;
   you?: boolean;
 }) {
+  const ROOM = useRoomPalette();
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   useEffect(() => {
     const element = mediaRef.current;
@@ -172,6 +179,7 @@ function StreamTile({
 }
 
 export default function RoomScreen() {
+  const ROOM = useRoomPalette();
   const params = useLocalSearchParams<{ id: string }>();
   const roomId = String(params.id);
   const router = useRouter();
@@ -189,6 +197,8 @@ export default function RoomScreen() {
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
+  const [forcedAudioOff, setForcedAudioOff] = useState(false);
+  const [forcedVideoOff, setForcedVideoOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [messages, setMessages] = useState<RoomMessage[]>([]);
@@ -197,6 +207,7 @@ export default function RoomScreen() {
 
   const localRef = useRef<MediaStream | null>(null);
   const peers = useRef<Map<number, Peer>>(new Map());
+  const iceServers = useRef<RTCIceServer[]>(ICE_SERVERS);
   const outbox = useRef<OutgoingSignal[]>([]);
   const lastSignalId = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,7 +233,7 @@ export default function RoomScreen() {
 
   const createPeer = useCallback(
     (remoteId: number, initiator: boolean): Peer => {
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers: iceServers.current });
       const peer: Peer = { pc, pending: [] };
       const stream = localRef.current;
       if (stream && stream.getTracks().length > 0) {
@@ -245,18 +256,14 @@ export default function RoomScreen() {
         if (incoming) setRemote((current) => ({ ...current, [remoteId]: incoming }));
       };
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed" || pc.connectionState === "closed")
-          setRemote((current) => {
-            if (!(remoteId in current)) return current;
-            const next = { ...current };
-            delete next[remoteId];
-            return next;
-          });
+        // Drop failed peers so the next room sync can negotiate a fresh offer.
+        // A disconnected ICE state is allowed to recover without tearing down.
+        if (pc.connectionState === "failed") closePeer(remoteId);
       };
       peers.current.set(remoteId, peer);
       return peer;
     },
-    [],
+    [closePeer],
   );
 
   const startOffer = useCallback(
@@ -347,6 +354,19 @@ export default function RoomScreen() {
       );
       if (stopped.current) return;
       setMembers(result.participants);
+      const self = result.participants.find((participant) => participant.id === myId);
+      if (self) {
+        setForcedAudioOff(Boolean(self.forcedAudioOff));
+        setForcedVideoOff(Boolean(self.forcedVideoOff));
+        if (self.forcedAudioOff) {
+          localRef.current?.getAudioTracks().forEach((track) => (track.enabled = false));
+          setMicOn(false);
+        }
+        if (self.forcedVideoOff) {
+          localRef.current?.getVideoTracks().forEach((track) => (track.enabled = false));
+          setCamOn(false);
+        }
+      }
       if (result.messages.length > 0) {
         lastMessageId.current = result.messages[result.messages.length - 1].id;
         setMessages((current) => [...current, ...result.messages].slice(-200));
@@ -387,6 +407,8 @@ export default function RoomScreen() {
           );
       }
       const joined = await joinRoom(roomId, password || undefined);
+      const ice = await getRoomIceServers().catch(() => null);
+      iceServers.current = ice?.iceServers ?? ICE_SERVERS;
       roomKind.current = joined.room.kind;
       setRoom(joined.room);
       setMembers(joined.room.participants);
@@ -410,6 +432,7 @@ export default function RoomScreen() {
       lastMessageId.current = 0;
       setMessages([]);
       setPhase("live");
+      playNetworkEffect("room-enter");
       void loop();
     } catch (cause) {
       setPhase("ask");
@@ -434,6 +457,7 @@ export default function RoomScreen() {
 
   const leave = useCallback(async () => {
     cleanup();
+    playNetworkEffect("room-exit");
     await leaveRoom(roomId).catch(() => undefined);
     router.replace("/(tabs)/rooms" as never);
   }, [cleanup, roomId, router]);
@@ -478,12 +502,12 @@ export default function RoomScreen() {
   };
 
   const toggleMic = () => {
-    const next = !micOn;
+    const next = !micOn && !forcedAudioOff;
     localRef.current?.getAudioTracks().forEach((t) => (t.enabled = next));
     setMicOn(next);
   };
   const toggleCam = () => {
-    const next = !camOn;
+    const next = !camOn && !forcedVideoOff;
     localRef.current?.getVideoTracks().forEach((t) => (t.enabled = next));
     setCamOn(next);
   };
@@ -491,6 +515,38 @@ export default function RoomScreen() {
   const names = new Map(members.map((m) => [m.id, m.displayName]));
   const isVideo = room?.kind === "video";
   const hasLocalVideo = !!local && local.getVideoTracks().length > 0;
+  const isRoomOwner = room?.createdBy === myId || user?.role === "admin" || user?.role === "owner";
+  const manageParticipant = async (member: RoomMember, media: "audio" | "video") => {
+    try {
+      const input = media === "audio"
+        ? { audioOff: !member.forcedAudioOff }
+        : { videoOff: !member.forcedVideoOff };
+      const result = await setRoomParticipantMedia(roomId, member.id, input);
+      setMembers((current) => current.map((item) => item.id === member.id
+        ? { ...item, ...result.participant }
+        : item));
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Üye ayarı değiştirilemedi."));
+    }
+  };
+  const removeParticipant = async (member: RoomMember) => {
+    try {
+      await kickRoomParticipant(roomId, member.id);
+      setMembers((current) => current.filter((item) => item.id !== member.id));
+      closePeer(member.id);
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Üye odadan çıkarılamadı."));
+    }
+  };
+  const endRoom = async () => {
+    try {
+      await closeRoom(roomId);
+      cleanup();
+      setPhase("closed");
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Oda kapatılamadı."));
+    }
+  };
 
   const others = members.filter((m) => m.id !== myId);
   const tileCount = 1 + others.length;
@@ -805,6 +861,22 @@ export default function RoomScreen() {
               </Text>
             </View>
           ) : null}
+          {phase === "live" && width < 1100 && isRoomOwner ? (
+            <View style={{ marginTop: 14, padding: 14, borderRadius: 16, backgroundColor: ROOM.panel, borderWidth: 1, borderColor: ROOM.line }}>
+              <Text style={{ color: ROOM.muted, fontSize: 12, fontWeight: "800", letterSpacing: 1, marginBottom: 8 }}>KATILIMCI YÖNETİMİ · {members.length}</Text>
+              {members.filter((member) => member.id !== myId).map((member) => (
+                <View key={member.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, borderTopWidth: 1, borderTopColor: ROOM.line }}>
+                  <Text numberOfLines={1} style={{ color: ROOM.text, fontWeight: "700", flex: 1 }}>{member.displayName}</Text>
+                  {room?.kind !== "text" ? <DockButton icon={member.forcedAudioOff ? "mic" : "mic-off"} label={member.forcedAudioOff ? "Sesi aç" : "Sesi kapat"} onPress={() => void manageParticipant(member, "audio")} /> : null}
+                  {room?.kind === "video" ? <DockButton icon={member.forcedVideoOff ? "videocam" : "videocam-off"} label={member.forcedVideoOff ? "Kamerayı aç" : "Kamerayı kapat"} onPress={() => void manageParticipant(member, "video")} /> : null}
+                  <DockButton icon="person-remove" label="Odadan çıkar" tone="danger" onPress={() => void removeParticipant(member)} />
+                </View>
+              ))}
+              <Pressable accessibilityRole="button" onPress={() => void endRoom()} style={{ minHeight: 42, justifyContent: "center", marginTop: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: ROOM.danger }}>
+                <Text style={{ color: "#fff", fontWeight: "800", textAlign: "center" }}>Odayı kapat</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </ScrollView>
 
         {phase === "live" && isText ? (
@@ -922,8 +994,38 @@ export default function RoomScreen() {
                 {member.displayName}
                 {member.id === myId ? " (sen)" : ""}
               </Text>
+              {isRoomOwner && member.id !== myId && member.role === "member" ? (
+                <View style={{ flexDirection: "row", gap: 4 }}>
+                  {room?.kind !== "text" ? (
+                    <>
+                      <DockButton
+                        icon={member.forcedAudioOff ? "mic" : "mic-off"}
+                        label={member.forcedAudioOff ? "Üyenin sesini aç" : "Üyenin sesini kapat"}
+                        onPress={() => void manageParticipant(member, "audio")}
+                      />
+                      {room?.kind === "video" ? (
+                        <DockButton
+                          icon={member.forcedVideoOff ? "videocam" : "videocam-off"}
+                          label={member.forcedVideoOff ? "Üyenin kamerasını aç" : "Üyenin kamerasını kapat"}
+                          onPress={() => void manageParticipant(member, "video")}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+                  <DockButton icon="person-remove" label="Üyeyi odadan çıkar" tone="danger" onPress={() => void removeParticipant(member)} />
+                </View>
+              ) : null}
             </View>
           ))}
+          {isRoomOwner ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void endRoom()}
+              style={{ minHeight: 44, justifyContent: "center", marginTop: 14, paddingHorizontal: 12, borderRadius: 12, backgroundColor: ROOM.danger }}
+            >
+              <Text style={{ color: "#fff", fontWeight: "800", textAlign: "center" }}>Odayı kapat</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
     </View>

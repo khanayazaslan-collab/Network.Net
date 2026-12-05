@@ -7,7 +7,7 @@ import {
   type RoomKind,
   type RoomSummary,
 } from "@/lib/network-rooms";
-import { ROOM } from "./rooms-theme";
+import { useRoomPalette } from "./rooms-theme";
 
 const KINDS: {
   kind: RoomKind;
@@ -25,11 +25,14 @@ export function CreateRoomDialog({
   visible,
   onClose,
   onCreated,
+  clubId,
 }: {
   visible: boolean;
   onClose: () => void;
   onCreated: (room: RoomSummary) => void;
+  clubId?: number;
 }) {
+  const ROOM = useRoomPalette();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<RoomKind>("voice");
   const [locked, setLocked] = useState(false);
@@ -48,6 +51,7 @@ export function CreateRoomDialog({
         name.trim(),
         kind,
         locked ? password : undefined,
+        clubId,
       );
       setName("");
       setPassword("");

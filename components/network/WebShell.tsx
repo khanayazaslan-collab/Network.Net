@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useFocusEffect, usePathname, useRouter } from "expo-router";
-import { useCallback, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import {
   Platform,
   Pressable,
@@ -10,25 +10,11 @@ import {
   View,
 } from "react-native";
 import { useNetworkAuth } from "@/lib/network-auth";
-import { listRooms, type RoomSummary } from "@/lib/network-rooms";
 import { useNetworkTheme } from "@/lib/network-theme";
-import { CreateRoomDialog } from "./CreateRoomDialog";
 import { NetworkAvatar } from "./NetworkUI";
+import { AnimatedNavLink, getNavigationSections, isNavigationPathActive } from "./AppNavigation";
 
 export const SHELL_MIN_WIDTH = 760;
-
-type NavItem = {
-  path: string;
-  label: string;
-  icon: keyof typeof MaterialIcons.glyphMap;
-};
-const NAV: NavItem[] = [
-  { path: "/", label: "Akış", icon: "home" },
-  { path: "/discover", label: "Keşfet", icon: "search" },
-  { path: "/rooms", label: "Odalar", icon: "forum" },
-  { path: "/messages", label: "Mesajlar", icon: "mail-outline" },
-  { path: "/profile", label: "Profil", icon: "person-outline" },
-];
 
 export function useWebShell(): boolean {
   const { width } = useWindowDimensions();
@@ -77,72 +63,45 @@ function Brand({ compact }: { compact: boolean }) {
 }
 
 function LeftRail({ compact }: { compact: boolean }) {
-  const { colors, fontFamily } = useNetworkTheme();
+  const { colors } = useNetworkTheme();
   const { user } = useNetworkAuth();
   const router = useRouter();
   const pathname = usePathname();
   return (
     <View
       style={{
-        width: compact ? 76 : 270,
-        paddingVertical: 18,
-        paddingHorizontal: compact ? 8 : 14,
+      width: compact ? 76 : 244,
+      paddingVertical: 14,
+      paddingHorizontal: compact ? 8 : 12,
         borderRightWidth: 1,
         borderRightColor: colors.border,
         alignItems: compact ? "center" : "stretch",
       }}
     >
       <Brand compact={compact} />
-      {NAV.map((item) => {
-        const active = pathname === item.path;
-        return (
-          <Pressable
-            key={item.path}
-            accessibilityRole="link"
-            accessibilityLabel={item.label}
-            onPress={() => router.navigate(item.path as never)}
-            style={(state) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 16,
-              minHeight: 52,
-              paddingHorizontal: compact ? 14 : 16,
-              borderRadius: 26,
-              marginBottom: 4,
-              backgroundColor: active
-                ? colors.accentSoft
-                : (state as { hovered?: boolean }).hovered
-                  ? colors.elevated
-                  : "transparent",
-            })}
-          >
-            <MaterialIcons
-              name={item.icon}
-              size={26}
-              color={active ? colors.accent : colors.text}
-            />
-            {compact ? null : (
-              <Text
-                style={{
-                  color: active ? colors.accent : colors.text,
-                  fontSize: 18,
-                  fontWeight: active ? "800" : "600",
-                  fontFamily,
-                }}
-              >
-                {item.label}
-              </Text>
-            )}
-          </Pressable>
-        );
-      })}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
+        {getNavigationSections(user).map((section) => (
+          <View key={section.title} style={{ marginBottom: 10 }}>
+            {!compact ? <Text style={{ color: colors.muted, fontSize: 10, fontWeight: "800", letterSpacing: 1.1, paddingHorizontal: 13, marginBottom: 3 }}>{section.title}</Text> : null}
+            {section.items.map((item) => (
+              <AnimatedNavLink
+                key={item.path}
+                item={item}
+                compact={compact}
+                active={isNavigationPathActive(pathname, item.path)}
+                onPress={() => router.navigate(item.path as never)}
+              />
+            ))}
+          </View>
+        ))}
+      </ScrollView>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Paylaş"
         onPress={() => router.navigate("/compose" as never)}
         style={{
           marginTop: 14,
-          minHeight: 52,
+          minHeight: 46,
           borderRadius: 26,
           backgroundColor: colors.accent,
           alignItems: "center",
@@ -160,7 +119,6 @@ function LeftRail({ compact }: { compact: boolean }) {
           </Text>
         )}
       </Pressable>
-      <View style={{ flex: 1 }} />
       {user ? (
         <Pressable
           accessibilityRole="button"
@@ -198,155 +156,12 @@ function LeftRail({ compact }: { compact: boolean }) {
   );
 }
 
-function RightRail() {
-  const { colors } = useNetworkTheme();
-  const router = useRouter();
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
-  const [creating, setCreating] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      const load = () =>
-        listRooms()
-          .then((result) => active && setRooms(result.rooms))
-          .catch(() => undefined);
-      void load();
-      const timer = setInterval(load, 8000);
-      return () => {
-        active = false;
-        clearInterval(timer);
-      };
-    }, []),
-  );
-  const card = {
-    backgroundColor: colors.elevated,
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 16,
-  } as const;
-  return (
-    <ScrollView
-      style={{ width: 330 }}
-      contentContainerStyle={{ padding: 18 }}
-      showsVerticalScrollIndicator={false}
-    >
-      <Pressable
-        accessibilityRole="search"
-        onPress={() => router.navigate("/discover" as never)}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          minHeight: 46,
-          paddingHorizontal: 16,
-          borderRadius: 23,
-          backgroundColor: colors.elevated,
-          marginBottom: 16,
-        }}
-      >
-        <MaterialIcons name="search" size={22} color={colors.muted} />
-        <Text style={{ color: colors.muted, fontSize: 15 }}>
-          Üye ara
-        </Text>
-      </Pressable>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          padding: 10,
-          paddingLeft: 14,
-          borderRadius: 16,
-          backgroundColor: colors.elevated,
-          marginBottom: 16,
-        }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Odaları büyüt"
-          onPress={() => router.navigate("/rooms" as never)}
-          style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 40 }}
-        >
-          <MaterialIcons name="forum" size={22} color={colors.accent} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.text, fontWeight: "800", fontSize: 15 }}>
-              Odalar
-            </Text>
-            <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
-              {rooms.length === 0
-                ? "Şu an açık oda yok"
-                : `${rooms.length} açık · ${rooms
-                    .slice(0, 2)
-                    .map((room) => room.name)
-                    .join(", ")}`}
-            </Text>
-          </View>
-          {rooms.length > 0 ? (
-            <View
-              style={{
-                width: 9,
-                height: 9,
-                borderRadius: 5,
-                backgroundColor: colors.success,
-              }}
-            />
-          ) : null}
-          <MaterialIcons name="open-in-full" size={18} color={colors.muted} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Oda kur"
-          onPress={() => setCreating(true)}
-          style={{
-            width: 38,
-            height: 38,
-            borderRadius: 19,
-            backgroundColor: colors.accent,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <MaterialIcons name="add" size={22} color="#fff" />
-        </Pressable>
-      </View>
-      <CreateRoomDialog
-        visible={creating}
-        onClose={() => setCreating(false)}
-        onCreated={(room) => {
-          setCreating(false);
-          router.push(`/room/${room.id}` as never);
-        }}
-      />
-      <View style={card}>
-        <Text
-          style={{
-            color: colors.text,
-            fontSize: 19,
-            fontWeight: "900",
-            marginBottom: 6,
-          }}
-        >
-          NETWORK
-        </Text>
-        <Text style={{ color: colors.muted, lineHeight: 20, fontSize: 13 }}>
-          Davetli üyelerin sakin alanı. Reklam, sahte kullanıcı ya da örnek
-          akış yok.
-        </Text>
-      </View>
-    </ScrollView>
-  );
-}
-
 /**
- * Geniş web ekranı: sol gezinti, orta akış, sağ yan panel (X/Facebook düzeni).
- * /rooms sayfası tam genişlik kullanır (oda düzeni kendi panellerini çizer).
+ * Desktop web shell: the left menu selects the single active content view.
  */
 export function WebShell({ children }: { children: ReactNode }) {
-  const { width } = useWindowDimensions();
   const pathname = usePathname();
   const { colors } = useNetworkTheme();
-  const full = width >= 1180;
-  const wideMain = pathname === "/rooms";
   return (
     <View
       style={{
@@ -356,19 +171,18 @@ export function WebShell({ children }: { children: ReactNode }) {
         backgroundColor: colors.background,
       }}
     >
-      <LeftRail compact={!full || wideMain} />
+      <LeftRail compact={false} />
       <View
         style={{
-          flex: wideMain ? 1 : undefined,
-          width: wideMain ? undefined : 640,
-          maxWidth: "100%",
-          borderRightWidth: wideMain ? 0 : 1,
+          flex: 1,
+          width: "100%",
+          maxWidth: 1680,
+          borderRightWidth: 1,
           borderRightColor: colors.border,
         }}
       >
         {children}
       </View>
-      {full && !wideMain ? <RightRail /> : null}
     </View>
   );
 }

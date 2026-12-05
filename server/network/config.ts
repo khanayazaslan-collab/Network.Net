@@ -58,7 +58,9 @@ export function isMailReady(): boolean {
     smtpPort !== null &&
     nonEmpty(process.env.SMTP_USER) &&
     nonEmpty(process.env.SMTP_PASS) &&
-    nonEmpty(process.env.SMTP_FROM),
+    nonEmpty(process.env.SMTP_FROM) &&
+    nonEmpty(process.env.NETWORK_EMAIL_CODE_SECRET) &&
+    process.env.NETWORK_EMAIL_CODE_SECRET!.length >= 32,
   );
 }
 

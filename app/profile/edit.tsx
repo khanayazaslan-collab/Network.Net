@@ -20,9 +20,13 @@ import { useNetworkAuth } from "@/lib/network-auth";
 import { useNetworkTheme } from "@/lib/network-theme";
 import { pickFileWeb } from "@/lib/web-file";
 import { blobToImageMedia, isAnimatedImage } from "@/lib/network-media-helpers";
+import {
+  BYTES_PER_MB,
+  MAX_AVATAR_PHOTO_BYTES,
+  MAX_COVER_IMAGE_BYTES,
+  MAX_PROFILE_GIF_BYTES,
+} from "@shared/media-limits";
 
-const AVATAR_MAX_BYTES = 10 * 1024 * 1024;
-const COVER_MAX_BYTES = 25 * 1024 * 1024;
 type AnimatedPick = { file: File; uri: string };
 import { safeBack } from "@/lib/safe-back";
 
@@ -39,6 +43,12 @@ export default function EditProfileScreen() {
   const router = useRouter();
   const { colors } = useNetworkTheme();
   const { user, setUser } = useNetworkAuth();
+  const canUseAnimatedMedia = Boolean(
+    user?.canUseAnimatedProfileMedia ||
+      user?.role === "admin" ||
+      user?.role === "owner" ||
+      user?.role === "moderator",
+  );
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
   const [bio, setBio] = useState(user?.bio ?? "");
   const [avatar, setAvatar] = useState<ImagePicker.ImagePickerAsset | null>(
@@ -58,10 +68,30 @@ export default function EditProfileScreen() {
     setError(null);
     const setAsset = target === "avatar" ? setAvatar : setCover;
     if (Platform.OS === "web") {
-      const file = await pickFileWeb("image/jpeg,image/png,image/webp,image/gif");
+      const accept = canUseAnimatedMedia
+        ? "image/jpeg,image/png,image/webp,image/gif"
+        : "image/jpeg,image/png,image/webp";
+      const file = await pickFileWeb(accept);
       if (!file) return;
+      const gif = file.type.toLowerCase() === "image/gif";
+      const maxBytes =
+        target === "cover"
+          ? MAX_COVER_IMAGE_BYTES
+          : gif
+            ? MAX_PROFILE_GIF_BYTES
+            : MAX_AVATAR_PHOTO_BYTES;
+      if (file.size > maxBytes) {
+        setError(
+          `${target === "cover" ? "Kapak" : gif ? "GIF avatar" : "Profil fotoğrafı"} en fazla ${Math.round(maxBytes / BYTES_PER_MB)} MB olabilir.`,
+        );
+        return;
+      }
       if (await isAnimatedImage(file)) {
-        // Hareketli görsel kırpılmaz (hareketi bozar); sunucu premium/yönetici kontrolü yapar.
+        if (!canUseAnimatedMedia) {
+          setError("Profil GIF'i yalnızca yönetici, moderatör veya premium hesaplarda kullanılabilir.");
+          return;
+        }
+        // Animasyon kırpma sırasında kaybolabileceğinden dosyayı olduğu gibi yükle.
         const picked = { file, uri: URL.createObjectURL(file) };
         if (target === "avatar") {
           setAvatarAnim(picked);
@@ -83,11 +113,35 @@ export default function EditProfileScreen() {
       selectionLimit: 1,
       base64: true,
     });
-    if (!result.canceled && result.assets[0]) setAsset(result.assets[0]);
+    if (!result.canceled && result.assets[0]) {
+      const asset = result.assets[0];
+      const gif = asset.mimeType === "image/gif";
+      if (gif && !canUseAnimatedMedia) {
+        setError("Profil GIF'i yalnızca yönetici, moderatör veya premium hesaplarda kullanılabilir.");
+        return;
+      }
+      const maxBytes =
+        target === "cover"
+          ? MAX_COVER_IMAGE_BYTES
+          : gif
+            ? MAX_PROFILE_GIF_BYTES
+            : MAX_AVATAR_PHOTO_BYTES;
+      if (asset.fileSize && asset.fileSize > maxBytes) {
+        setError(
+          `${target === "cover" ? "Kapak" : gif ? "GIF avatar" : "Profil fotoğrafı"} en fazla ${Math.round(maxBytes / BYTES_PER_MB)} MB olabilir.`,
+        );
+        return;
+      }
+      setAsset(asset);
+    }
   };
 
   const pickAnimatedNative = async (target: CropTarget) => {
     setError(null);
+    if (!canUseAnimatedMedia) {
+      setError("Profil GIF'i yalnızca yönetici, moderatör veya premium hesaplarda kullanılabilir.");
+      return;
+    }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: false,
@@ -96,8 +150,19 @@ export default function EditProfileScreen() {
       base64: true,
     });
     if (result.canceled || !result.assets[0]) return;
-    if (target === "avatar") setAvatar(result.assets[0]);
-    else setCover(result.assets[0]);
+    const asset = result.assets[0];
+    if (asset.mimeType !== "image/gif") {
+      setError("Lütfen GIF dosyası seç.");
+      return;
+    }
+    const maxBytes =
+      target === "avatar" ? MAX_PROFILE_GIF_BYTES : MAX_COVER_IMAGE_BYTES;
+    if (asset.fileSize && asset.fileSize > maxBytes) {
+      setError(`GIF en fazla ${Math.round(maxBytes / BYTES_PER_MB)} MB olabilir.`);
+      return;
+    }
+    if (target === "avatar") setAvatar(asset);
+    else setCover(asset);
   };
 
   const save = async () => {
@@ -108,20 +173,31 @@ export default function EditProfileScreen() {
       let avatarId = user?.avatarId ?? null;
       let coverId = user?.coverId ?? null;
       if (avatarAnim) {
-        const encoded = await blobToImageMedia(avatarAnim.file, AVATAR_MAX_BYTES);
+        const avatarMaxBytes =
+          avatarAnim.file.type.toLowerCase() === "image/gif"
+            ? MAX_PROFILE_GIF_BYTES
+            : MAX_AVATAR_PHOTO_BYTES;
+        const encoded = await blobToImageMedia(avatarAnim.file, avatarMaxBytes);
         avatarId = (await uploadMedia(encoded.data, encoded.mimeType, "avatar"))
           .mediaId;
       } else if (avatar) {
-        const encoded = await pickedAssetToBase64(avatar, AVATAR_MAX_BYTES);
+        const avatarMaxBytes =
+          avatar.mimeType === "image/gif"
+            ? MAX_PROFILE_GIF_BYTES
+            : MAX_AVATAR_PHOTO_BYTES;
+        const encoded = await pickedAssetToBase64(avatar, avatarMaxBytes);
         avatarId = (await uploadMedia(encoded.data, encoded.mimeType, "avatar"))
           .mediaId;
       }
       if (coverAnim) {
-        const encoded = await blobToImageMedia(coverAnim.file, COVER_MAX_BYTES);
+        const encoded = await blobToImageMedia(
+          coverAnim.file,
+          MAX_COVER_IMAGE_BYTES,
+        );
         coverId = (await uploadMedia(encoded.data, encoded.mimeType, "cover"))
           .mediaId;
       } else if (cover) {
-        const encoded = await pickedAssetToBase64(cover, COVER_MAX_BYTES);
+        const encoded = await pickedAssetToBase64(cover, MAX_COVER_IMAGE_BYTES);
         coverId = (await uploadMedia(encoded.data, encoded.mimeType, "cover"))
           .mediaId;
       }
@@ -186,14 +262,14 @@ export default function EditProfileScreen() {
           marginBottom: 13,
         }}
       >
-        Avatar en fazla 10 MiB, kapak en fazla 25 MiB olabilir (JPEG, PNG, WebP).
+        Fotoğraf avatarı en fazla 50 MB, GIF avatarı en fazla 100 MB, kapak en fazla 100 MB olabilir (JPEG, PNG, WebP, GIF).
         {Platform.OS === "web"
-          ? " Seçtikten sonra kırpabilirsin (avatar 1:1, kapak 3:1). Premium ve yönetici hesaplar GIF ya da hareketli WebP de seçebilir; hareketli görseller kırpılmaz, kutuya ortalanarak sığdırılır ve profilde sonsuz döngüyle oynar. Hareketli görsel en çok 2000×2000 piksel ve 400 kare olabilir."
+          ? ` Fotoğrafı seçtikten sonra kırpabilirsin (avatar 1:1, kapak 3:1). GIF yalnızca yönetici, moderatör ve premium hesaplarda kullanılabilir; animasyon korunur. Hareketli görsel en çok 2000×2000 piksel ve 400 kare olabilir.`
           : ""}
       </Text>
-      {Platform.OS !== "web" ? (
+      {Platform.OS !== "web" && canUseAnimatedMedia ? (
         <NetworkButton
-          label="Hareketli avatar seç (GIF)"
+          label="GIF avatar seç"
           kind="quiet"
           onPress={() => pickAnimatedNative("avatar")}
           icon="gif"
@@ -218,9 +294,9 @@ export default function EditProfileScreen() {
           />
         </View>
       ) : null}
-      {Platform.OS !== "web" ? (
+      {Platform.OS !== "web" && canUseAnimatedMedia ? (
         <NetworkButton
-          label="Hareketli kapak seç (GIF)"
+          label="GIF kapak seç"
           kind="quiet"
           onPress={() => pickAnimatedNative("cover")}
           icon="gif"

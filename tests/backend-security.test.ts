@@ -26,6 +26,14 @@ describe("NETWORK backend security primitives", () => {
     );
   });
 
+  it("rejects corrupted or attacker-controlled scrypt cost parameters", async () => {
+    const password = "a sufficiently long password";
+    const encoded = await hashPassword(password);
+    const excessiveCost = encoded.replace("$32768$", "$1099511627776$");
+
+    await expect(verifyPassword(password, excessiveCost)).resolves.toBe(false);
+  });
+
   it("hashes opaque tokens before persistence and compares setup values in constant time", () => {
     const raw = "only-the-caller-should-see-this";
     const digest = hashOpaqueToken(raw);

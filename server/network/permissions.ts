@@ -10,6 +10,7 @@ import {
   type StaffPermission,
 } from "../../shared/site-design";
 import type { NetworkDb } from "./db";
+import type { PremiumTier } from "../../shared/premium";
 
 export const ALL_STAFF_PERMISSIONS: StaffPermission[] = [...STAFF_PERMISSIONS];
 
@@ -134,7 +135,7 @@ export async function getAccountPermissions(
   if (account.disabled) return [];
   if (isOwner(account)) return [...ALL_STAFF_PERMISSIONS];
   if (account.role === "admin") {
-    return ["content.moderate", "invites.manage"];
+    return ["content.moderate", "accounts.moderate", "invites.manage"];
   }
   if (account.role !== "moderator") return [];
   const moderator = await getModeratorRecord(db, account.id);
@@ -187,16 +188,23 @@ export function canUseDirectStaffLogin(
 }
 
 /**
- * Hareketli (GIF / animasyonlu WebP) avatar ve kapak: yönetici/sahip hesabı veya
- * süresi dolmamış premium hakkı olan hesap.
+ * Hareketli profil görselleri: yönetici, moderatör, sahip veya aktif premium.
  */
 export async function canUseAnimatedProfileMedia(
   db: NetworkDb,
   account: Pick<NetworkAccount, "id" | "role" | "username">,
 ): Promise<boolean> {
-  if (isAdministrator(account)) return true;
+  if (isAdministrator(account) || account.role === "moderator") return true;
+  return (await getPremiumTier(db, account)) !== null;
+}
+
+export async function getPremiumTier(
+  db: NetworkDb,
+  account: Pick<NetworkAccount, "id" | "role" | "username">,
+): Promise<PremiumTier | null> {
+  if (isOwner(account)) return "netrunner";
   const rows = await db
-    .select({ id: networkEntitlements.id })
+    .select({ tier: networkEntitlements.tier })
     .from(networkEntitlements)
     .where(
       and(
@@ -209,5 +217,5 @@ export async function canUseAnimatedProfileMedia(
       ),
     )
     .limit(1);
-  return rows.length > 0;
+  return (rows[0]?.tier as PremiumTier | undefined) ?? null;
 }

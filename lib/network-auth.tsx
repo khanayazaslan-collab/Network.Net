@@ -15,6 +15,7 @@ import {
   setNetworkToken,
 } from "./network-auth-storage";
 import { createContext, useContext } from "react";
+import { unregisterPushNotifications } from "./network-push";
 
 type AuthState = "loading" | "authenticated" | "anonymous" | "unconfigured";
 type NetworkAuthContextValue = {
@@ -89,6 +90,7 @@ export function NetworkAuthProvider({
   }, []);
 
   const signOut = useCallback(async () => {
+    await unregisterPushNotifications().catch(() => undefined);
     try {
       await logout();
     } finally {

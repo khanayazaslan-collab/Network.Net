@@ -21,6 +21,10 @@ export const PERMISSION_LABELS: Record<
     description:
       "Gönderi bildirimlerini inceleyebilir, gönderi düzenleyebilir/kaldırabilir. Özel mesajları göremez.",
   },
+  "accounts.moderate": {
+    title: "Hesap moderasyonu",
+    description: "Üye hesaplarını gerekçeyle dondurabilir veya banlayabilir. Yönetici ve Docka hesaplarına işlem uygulayamaz.",
+  },
   "invites.manage": {
     title: "Davetleri yönet",
     description: "Kapalı ağa giriş için tek kullanımlık davet oluşturabilir.",
@@ -33,7 +37,7 @@ export function canStaff(
   return Boolean(
     user?.role === "owner" ||
     (user?.role === "admin" &&
-      ["content.moderate", "invites.manage"].includes(permission)) ||
+      ["content.moderate", "accounts.moderate", "invites.manage"].includes(permission)) ||
     user?.permissions?.includes(permission),
   );
 }

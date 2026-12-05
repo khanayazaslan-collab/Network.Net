@@ -1,21 +1,26 @@
-# NETWORK — kendi Android telefonuna ekle
+# NETWORK mobil uygulaması
 
-Şu anki sürüm APK dosyası değildir. Telefonunun ana ekranına simge olarak eklenen bir web uygulamasıdır (PWA); internet bağlantısı gerekir. Gerçek Android APK henüz üretilmedi.
+NETWORK tek bir Expo Router kod tabanından web ve Android/iOS uygulaması üretir. Web sunucusu ile mobil geliştirme sunucusu farklı portlarda çalışır.
 
-## Adım adım
+## Telefonda geliştirme sürümünü aç
 
-1. Telefonunda Chrome'u aç. Adres çubuğuna https://networkapp-mxwz3qgp.manus.space/install yaz ve aç. Bağlantı Manus'un iç tarayıcısında açıldıysa menüden Chrome'da aç / Tarayıcıda aç seçeneğini kullan.
-2. Sayfadaki **Ana ekrana yükle** düğmesine dokun.
-3. Android kurulum penceresi açılırsa **Yükle / Ekle** ile onayla.
-4. Pencere açılmazsa Chrome'un sağ üstündeki **⋮** menüsüne dokun. **Uygulamayı yükle** ya da **Ana ekrana ekle** seçeneğini seç ve **Ekle**'ye dokun.
-5. Telefonunun ana ekranına dön. **NETWORK** simgesiyle aç. Bazı başlatıcılarda simge uygulama çekmecesine eklenebilir; NETWORK'ı orada da ara.
+1. Bilgisayarda Docker Desktop açık olsun; `localhost.cmd` ile web/API ve veritabanını başlat.
+2. Bilgisayar ve telefon aynı Wi-Fi ağına bağlıyken `mobile_windows.cmd` dosyasını çalıştır.
+3. Telefonda Expo Go'yu açıp terminalde gösterilen QR kodu tara.
+4. Metro `8081`, web/API `3000` portunu kullanır. Mobil uygulama API için Metro adresindeki bilgisayar IP'sini otomatik kullanır.
 
-Bilgisayara veya Expo hesabına gerek yok. Son kurulum onayı telefonunda senin tarafından verilir; telefonuna uzaktan otomatik kurulum yapılmaz.
+Android emülatörü için `npm run mobile:android`, Mac üzerindeki iOS simülatörü için `npm run mobile:ios` kullanılabilir. Bu komutlar native kodu Expo Go/dev build üzerinden açar; Expo Go ile Android APK üretilmez.
 
-## Docka hesabının mevcut durumu
+## Android APK
 
-Kullanıcı adı **Docka**; parola güvenli kartta en son seçtiğin yeni paroladır. Yeni parola mevcut hesaba uygulanmıştır; profil, admin/editör yetkisi, kurucu rozeti ve süresiz premium hakkı korunmuştur. Önceki kısa parola kullanılmaz.
+`eas.json` içindeki `preview` profili imzalı test APK'sı için yapılandırılmıştır. APK derlemek için Expo hesabı ve EAS Build gerekir:
 
-**Tarayıcıdan Docka girişindeki engel henüz tamamen çözülemedi:** API parolayı doğruluyor fakat tarayıcı isteği kaynak izni nedeniyle reddediliyor. Bu durum ana ekrana ekleme adımlarından ayrıdır. Girişin çalıştığı iddia edilmemelidir.
+```powershell
+npx eas-cli build --platform android --profile preview
+```
 
-Kurulum menüsünü bulamazsan, parola veya kişisel bilgi görünmeyen ekran görüntüsünü paylaşabilirsin.
+Bir dağıtım APK'sı için `production` profili kullanılabilir. Mobil release derlemesinde `NETWORK_PUBLIC_URL` veya `EXPO_PUBLIC_API_BASE_URL` değerini uygulamanın HTTPS API adresine ayarla; `localhost` ya da geçici yerel IP kullanma.
+
+## Yerel web
+
+Web uygulaması ve API `http://localhost:3000` adresinde çalışır. Ayrıntılar için [WEB_MOBIL_GELISTIRME.md](WEB_MOBIL_GELISTIRME.md) dosyasına bak.

@@ -10,17 +10,49 @@ import { createCorsMiddleware } from "./cors";
 import { clearLegacySessionCookie } from "./cookies";
 import { registerNetworkRoutes } from "../network/routes";
 import { seedProtectedOwner } from "../network/owner";
+import { MAX_MEDIA_JSON_BODY_BYTES } from "../../shared/media-limits";
 
 async function startServer() {
   await seedProtectedOwner();
   const app = express();
   const server = createServer(app);
 
+  // Only the local tunnel containers can reach this service, through one proxy hop.
+  // Trusting that hop gives request limits the real client IP instead of one shared key.
+  app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+    if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    next();
+  });
+
   app.use(createCorsMiddleware());
   app.use(clearLegacySessionCookie());
 
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  app.use(
+    "/api/network/media",
+    express.json({ limit: MAX_MEDIA_JSON_BODY_BYTES }),
+  );
+  app.use(express.json({ limit: "2mb" }));
+  app.use(express.urlencoded({ limit: "100kb", extended: true, parameterLimit: 1000 }));
+  app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (error && typeof error === "object" && "status" in error) {
+      const status = Number((error as { status?: unknown }).status);
+      if (status === 413) {
+        res.status(413).json({ error: "request_too_large" });
+        return;
+      }
+      if (status === 400) {
+        res.status(400).json({ error: "invalid_request_body" });
+        return;
+      }
+    }
+    next(error);
+  });
 
   registerStorageProxy(app);
   registerOAuthRoutes(app);
@@ -63,7 +95,7 @@ async function startServer() {
     });
   }
 
-  const port = parseInt(process.env.PORT || "3000");
+  const port = parseInt(process.env.PORT || "8081");
   server.listen(port, () => {
     console.log("[api] server listening");
   });

@@ -19,8 +19,13 @@ function makeApp() {
     },
     requireDb: () =>
       ({
-        select: () => ({
-          from: () => ({ where: () => ({ limit: async () => [] }) }),
+        select: (projection?: Record<string, unknown>) => ({
+          from: () => ({
+            where: () => ({
+              limit: async () =>
+                projection && "tier" in projection ? [{ tier: "netter" }] : [],
+            }),
+          }),
         }),
       }) as never,
     fail: (status, code) => {

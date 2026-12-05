@@ -2,7 +2,9 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { Image as ExpoImage } from "expo-image";
 import { useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Animated,
   Alert,
   Image,
   Modal,
@@ -19,6 +21,7 @@ import {
   type TextInputProps,
 } from "react-native";
 import { useNetworkTheme } from "@/lib/network-theme";
+import { MenuButton, useOpenNavigationDrawer } from "./NavigationContext";
 import {
   fetchNetworkMedia,
   networkMediaHeaders,
@@ -35,6 +38,31 @@ export function NetworkScreen({
   contentStyle?: object;
 }) {
   const { colors } = useNetworkTheme();
+  const glow = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let mounted = true;
+    let pulse: Animated.CompositeAnimation | null = null;
+    const start = (reduced: boolean) => {
+      pulse?.stop();
+      if (!mounted || reduced) return;
+      pulse = Animated.loop(
+        Animated.sequence([
+          Animated.timing(glow, { toValue: 1, duration: 4200, useNativeDriver: true }),
+          Animated.timing(glow, { toValue: 0, duration: 4200, useNativeDriver: true }),
+        ]),
+      );
+      pulse.start();
+    };
+    void AccessibilityInfo.isReduceMotionEnabled().then(start).catch(() => start(false));
+    const motionListener = AccessibilityInfo.addEventListener("reduceMotionChanged", start);
+    return () => {
+      mounted = false;
+      pulse?.stop();
+      motionListener.remove();
+    };
+  }, [glow]);
+  const glowScale = glow.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1.12] });
+  const glowOpacity = glow.interpolate({ inputRange: [0, 1], outputRange: [0.035, 0.09] });
   const content = scroll ? (
     <ScrollView
       contentContainerStyle={[networkUIStyles.scrollContent, contentStyle]}
@@ -49,8 +77,10 @@ export function NetworkScreen({
   );
   return (
     <View
-      style={[networkUIStyles.screen, { backgroundColor: colors.background }]}
+      style={[networkUIStyles.screen, { backgroundColor: colors.background, overflow: "hidden" }]}
     >
+      <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", top: -95, right: -75, width: 250, height: 250, borderRadius: 125, backgroundColor: colors.navy, opacity: glowOpacity, transform: [{ scale: glowScale }], shadowColor: colors.navy, shadowOpacity: 0.8, shadowRadius: 48, elevation: 8 }} />
+      <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", bottom: -125, left: -95, width: 270, height: 270, borderRadius: 135, backgroundColor: colors.accent, opacity: glowOpacity, transform: [{ scale: glowScale }], shadowColor: colors.accent, shadowOpacity: 0.65, shadowRadius: 54, elevation: 7 }} />
       {content}
     </View>
   );
@@ -68,8 +98,10 @@ export function NetworkHeader({
   right?: React.ReactNode;
 }) {
   const { colors, fontFamily } = useNetworkTheme();
+  const openNavigation = useOpenNavigationDrawer();
   return (
     <View style={networkUIStyles.header}>
+      {openNavigation ? <MenuButton onPress={openNavigation} /> : null}
       {onBack ? (
         <Pressable
           accessibilityRole="button"
@@ -127,6 +159,11 @@ export function NetworkCard({
           backgroundColor: colors.surface,
           borderColor: colors.border,
           borderRadius: radius,
+          shadowColor: colors.navy,
+          shadowOpacity: 0.12,
+          shadowRadius: 18,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: 2,
         },
         style,
       ]}
@@ -154,6 +191,7 @@ export function NetworkButton({
   style?: object;
 }) {
   const { colors, radius, fontFamily } = useNetworkTheme();
+  const pressScale = useRef(new Animated.Value(1)).current;
   const palette =
     kind === "primary"
       ? {
@@ -184,6 +222,8 @@ export function NetworkButton({
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       onPress={onPress}
+      onPressIn={() => Animated.spring(pressScale, { toValue: 0.97, useNativeDriver: true, speed: 24, bounciness: 5 }).start()}
+      onPressOut={() => Animated.spring(pressScale, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 5 }).start()}
       style={({ pressed }) => [
         networkUIStyles.button,
         {
@@ -191,10 +231,16 @@ export function NetworkButton({
           borderColor: palette.borderColor,
           borderRadius: radius,
           opacity: pressed ? 0.78 : disabled ? 0.5 : 1,
+          shadowColor: kind === "primary" ? colors.accent : "transparent",
+          shadowOpacity: kind === "primary" ? 0.22 : 0,
+          shadowRadius: 14,
+          shadowOffset: { width: 0, height: 4 },
+          elevation: kind === "primary" ? 3 : 0,
         },
         style,
       ]}
     >
+      <Animated.View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, transform: [{ scale: pressScale }] }}>
       {loading ? (
         <ActivityIndicator color={palette.color} size="small" />
       ) : icon ? (
@@ -208,6 +254,7 @@ export function NetworkButton({
       >
         {label}
       </Text>
+      </Animated.View>
     </Pressable>
   );
 }
@@ -256,6 +303,8 @@ export function NetworkField({
         secureTextEntry={secureTextEntry}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}
+        autoCorrect={false}
+        spellCheck={false}
         multiline={multiline}
         maxLength={maxLength}
         editable={editable}
@@ -578,11 +627,11 @@ const networkUIStyles = StyleSheet.create({
   screen: { flex: 1 },
   screenContent: {
     flex: 1,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 28,
   },
-  scrollContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 120 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 120 },
   header: {
     minHeight: 64,
     flexDirection: "row",

@@ -4,6 +4,12 @@ import {
   maxBytesForPurpose,
   validateAndReencodeImage,
 } from "../server/network/media";
+import {
+  MAX_AVATAR_PHOTO_BYTES,
+  MAX_COVER_IMAGE_BYTES,
+  MAX_POST_IMAGE_BYTES,
+  MAX_PROFILE_GIF_BYTES,
+} from "../shared/media-limits";
 
 async function gifBase64(): Promise<string> {
   const buffer = await sharp({
@@ -15,10 +21,17 @@ async function gifBase64(): Promise<string> {
 }
 
 describe("profil görseli sınırları ve hareketli görsel", () => {
-  it("avatar 10 MiB, kapak 25 MiB, diğerleri 5 MiB", () => {
-    expect(maxBytesForPurpose("avatar")).toBe(10 * 1024 * 1024);
-    expect(maxBytesForPurpose("cover")).toBe(25 * 1024 * 1024);
-    expect(maxBytesForPurpose("post")).toBe(5 * 1024 * 1024);
+  it("profil fotoğrafı 50 MB, GIF 100 MB, kapak 100 MB ve gönderiler 5 MB", () => {
+    expect(maxBytesForPurpose("avatar", "image/jpeg")).toBe(
+      MAX_AVATAR_PHOTO_BYTES,
+    );
+    expect(maxBytesForPurpose("avatar", "image/gif")).toBe(
+      MAX_PROFILE_GIF_BYTES,
+    );
+    expect(maxBytesForPurpose("cover", "image/gif")).toBe(
+      MAX_COVER_IMAGE_BYTES,
+    );
+    expect(maxBytesForPurpose("post")).toBe(MAX_POST_IMAGE_BYTES);
   });
 
   it("premium olmayan hesap profil görseli olarak GIF yükleyemez", async () => {

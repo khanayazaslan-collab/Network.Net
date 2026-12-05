@@ -22,7 +22,7 @@ export function DesignPageBody({
     <View
       style={{
         width: "100%",
-        maxWidth: 1180,
+        maxWidth: Platform.OS === "web" ? 1520 : 1180,
         alignSelf: "center",
         flexDirection: hasSidebar && wide ? "row" : "column",
         gap: hasSidebar ? 24 : 0,

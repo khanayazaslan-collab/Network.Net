@@ -11,7 +11,7 @@ NETWORK **web sürümüne** Docka ile giriş yapın. Profil'de **Moderatör ekle
 | İçerik moderasyonu | Bildirilen gönderiyi inceleme, düzenleme, kaldırma; özel mesaj erişimi yok |
 | Davetleri yönet | Kapalı ağa tek kullanımlık davet oluşturma |
 
-**Özel rozet ikonu yükle** ile kare PNG, JPEG veya WebP seçin. İkon avatar değil, kullanıcı adına eşlik eden görevli rozeti olarak görünür. En fazla 5 MiB; şeffaf kare PNG iyi sonuç verir. SVG veya çalıştırılabilir dosya kabul edilmez. **Hesabı oluştur** ile kaydedin. Görevliye kullanıcı adını ve ilk parolasını güvenli, özel bir kanaldan iletin; parolayı kod dosyalarına yazmayın. Görevli Ayarlar'dan parolasını değiştirir. Parola kayıt sonrası ekranda saklanmaz/gösterilmez.
+**Özel rozet ikonu yükle** ile kare PNG, JPEG veya WebP seçin. İkon avatar değil, kullanıcı adına eşlik eden görevli rozeti olarak görünür. En fazla 5 MB; şeffaf kare PNG iyi sonuç verir. SVG veya çalıştırılabilir dosya kabul edilmez. **Hesabı oluştur** ile kaydedin. Görevliye kullanıcı adını ve ilk parolasını güvenli, özel bir kanaldan iletin; parolayı kod dosyalarına yazmayın. Görevli Ayarlar'dan parolasını değiştirir. Parola kayıt sonrası ekranda saklanmaz/gösterilmez.
 
 Görevli yeni moderator ekleyemez; kurucu veya sınırsız premium olmaz. Docka'nın kaligrafik D'si uygulama sahibine özeldir. Moderator listesindeki **İzinler ve rozet** ile düzenleme; **Devre dışı bırak** ile oturumları kapatma yapılır. Kişinin paylaşımları silinmez. Bu özel görevli hesabının sahibi tarafından kurulması, normal üyelerin e-posta doğrulamasını kaldırmaz.
 

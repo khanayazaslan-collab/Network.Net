@@ -9,6 +9,10 @@ import { storagePut, storageRead } from "../storage";
 import { networkMedia, type NetworkAccount } from "../../drizzle/schema";
 import { type NetworkDb } from "./db";
 import {
+  MAX_VIDEO_BYTES,
+  profileMediaMaxBytes,
+} from "../../shared/media-limits";
+import {
   isValidBase64,
   MAX_MEDIA_INPUT_BYTES,
   MAX_MEDIA_PIXELS,
@@ -27,14 +31,11 @@ export const MEDIA_MIME_TYPES = [
 ] as const;
 export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
 export type MediaMimeType = (typeof MEDIA_MIME_TYPES)[number];
-export const MAX_VIDEO_INPUT_BYTES = 25 * 1024 * 1024;
+export const MAX_VIDEO_INPUT_BYTES = MAX_VIDEO_BYTES;
 
-const MIB = 1024 * 1024;
-/** Yükleme sınırları (ikili veri, base64 değil): avatar 10 MiB, kapak 25 MiB, diğerleri 5 MiB. */
-export function maxBytesForPurpose(purpose: string): number {
-  if (purpose === "avatar") return 10 * MIB;
-  if (purpose === "cover") return 25 * MIB;
-  return 5 * MIB;
+/** Upload limits are measured against decoded file bytes, not base64 length. */
+export function maxBytesForPurpose(purpose: string, mimeType?: string): number {
+  return profileMediaMaxBytes(purpose, mimeType);
 }
 /** Hareketli (GIF / animasyonlu WebP) profil görseli sınırları. */
 export const MAX_ANIMATED_DIMENSION = 2000;
@@ -79,6 +80,7 @@ export type MediaProcessInput = {
   mimeType: MediaMimeType;
   purpose: MediaPurpose;
   ownerId: number;
+  allowAnimated?: boolean;
 };
 
 export type DecryptedMedia = {
@@ -87,9 +89,12 @@ export type DecryptedMedia = {
   byteSize: number;
 };
 
-function expectedSharpFormat(mimeType: ImageMimeType): "jpeg" | "png" | "webp" {
+function expectedSharpFormat(
+  mimeType: ImageMimeType,
+): "jpeg" | "png" | "webp" | "gif" {
   if (mimeType === "image/jpeg") return "jpeg";
   if (mimeType === "image/png") return "png";
+  if (mimeType === "image/gif") return "gif";
   return "webp";
 }
 
@@ -218,9 +223,21 @@ export async function processAndStoreMedia(
 ): Promise<number> {
   const video = isVideoMimeType(input.mimeType);
   if (video && input.purpose !== "post") throw new Error("media_type_mismatch");
+  const maxBytes = maxBytesForPurpose(input.purpose, input.mimeType);
   const reencoded = video
     ? { ...validateVideo(input.data, input.mimeType), width: 0, height: 0 }
-    : await validateAndReencodeImage(input.data, input.mimeType as ImageMimeType);
+    : await validateAndReencodeImage(
+        input.data,
+        input.mimeType as ImageMimeType,
+        {
+          maxBytes,
+          purpose: input.purpose,
+          allowAnimated: input.allowAnimated,
+        },
+      );
+  const storedMimeType = video
+    ? input.mimeType
+    : (reencoded as { mimeType: ImageMimeType }).mimeType;
   const objectKey = randomBytes(32);
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", objectKey, nonce);
@@ -238,7 +255,7 @@ export async function processAndStoreMedia(
   const inserted = await db.insert(networkMedia).values({
     ownerId: input.ownerId,
     purpose: input.purpose,
-    mimeType: input.mimeType,
+    mimeType: storedMimeType,
     byteSize: reencoded.body.length,
     width: reencoded.width,
     height: reencoded.height,

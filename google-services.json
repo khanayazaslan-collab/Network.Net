@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "374220399119",
+    "project_id": "network-8b114",
+    "storage_bucket": "network-8b114.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:374220399119:android:ae0487e300553562a4b97a",
+        "android_client_info": {
+          "package_name": "space.manus.networkapp.t277631012045689"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBM7_l5DbUicOGaaw7_6RMDqJAQ5467gs0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

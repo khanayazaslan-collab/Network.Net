@@ -3,9 +3,27 @@
   "build": {
     "preview": {
       "distribution": "internal",
+      "channel": "preview",
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://willow-encroach-stability.ngrok-free.dev"
+      },
+      "android": { "buildType": "apk" }
+    },
+    "lan": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "http://192.168.1.101:3000",
+        "EXPO_PUBLIC_ALLOW_LAN_HTTP": "true"
+      },
       "android": { "buildType": "apk" }
     },
     "production": {
+      "channel": "production",
+      "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://willow-encroach-stability.ngrok-free.dev"
+      },
       "android": { "buildType": "apk" }
     }
   }

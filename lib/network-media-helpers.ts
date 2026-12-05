@@ -1,8 +1,13 @@
 import { NetworkApiError } from "./network-helpers";
+import {
+  BYTES_PER_MB,
+  MAX_POST_IMAGE_BYTES,
+  MAX_VIDEO_BYTES,
+} from "@shared/media-limits";
 
 export function validatePickedBase64(
   data: string,
-  maxBytes = 5 * 1024 * 1024,
+  maxBytes = MAX_POST_IMAGE_BYTES,
 ): {
   data: string;
   mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
@@ -12,7 +17,7 @@ export function validatePickedBase64(
     (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
   if (bytes > maxBytes || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
     throw new NetworkApiError(
-      `Görsel geçersiz veya ${Math.round(maxBytes / 1048576)} MiB sınırını aşıyor.`,
+      `Görsel geçersiz veya ${Math.round(maxBytes / BYTES_PER_MB)} MB sınırını aşıyor.`,
       0,
       "MEDIA_TOO_LARGE",
     );
@@ -35,7 +40,6 @@ export function validatePickedBase64(
   return { data, mimeType };
 }
 
-export const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 export type PickedMediaMime =
   | "image/jpeg"
   | "image/png"
@@ -72,11 +76,11 @@ export async function blobToPostMedia(
       "UNSUPPORTED_MEDIA",
     );
   const isVideo = mimeType.startsWith("video/");
-  if (blob.size > (isVideo ? MAX_VIDEO_BYTES : 5 * 1024 * 1024))
+  if (blob.size > (isVideo ? MAX_VIDEO_BYTES : MAX_POST_IMAGE_BYTES))
     throw new NetworkApiError(
       isVideo
-        ? "Video 25 MiB sınırını aşıyor."
-        : "Görsel 5 MiB sınırını aşıyor.",
+        ? "Video 25 MB sınırını aşıyor."
+        : "Görsel 5 MB sınırını aşıyor.",
       0,
       "MEDIA_TOO_LARGE",
     );
@@ -127,7 +131,7 @@ export async function blobToImageMedia(
     );
   if (blob.size > maxBytes)
     throw new NetworkApiError(
-      `Görsel ${Math.round(maxBytes / 1048576)} MiB sınırını aşıyor.`,
+      `Görsel ${Math.round(maxBytes / BYTES_PER_MB)} MB sınırını aşıyor.`,
       0,
       "MEDIA_TOO_LARGE",
     );

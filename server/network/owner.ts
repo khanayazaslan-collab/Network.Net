@@ -60,6 +60,7 @@ export async function seedProtectedOwner(): Promise<void> {
       await tx.insert(networkEntitlements).values({
         accountId: ownerId,
         kind: "premium",
+        tier: "netrunner",
         source: "owner",
         expiresAt: null,
       });

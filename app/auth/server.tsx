@@ -47,21 +47,21 @@ export default function ServerConnectionScreen() {
   return (
     <AuthShell
       title="Sunucuya bağlan."
-      subtitle="Bu ayara giriş yapmadan da ulaşabilirsin. Uygulamanın kalıcı sunucu adresini kullan."
+      subtitle="Bu ayara giriş yapmadan da ulaşabilirsin. Kalıcı HTTPS adresini veya aynı Wi-Fi ağındaki bilgisayarın yerel adresini kullan."
     >
       <NetworkInlineMessage message={error} />
       <NetworkField
-        label="Kalıcı HTTPS sunucu adresi"
+        label="Sunucu adresi"
         value={url}
         onChangeText={setUrl}
-        placeholder="https://..."
+        placeholder="https://... veya http://192.168.1.101:3000"
         keyboardType="url"
         autoCapitalize="none"
       />
       <Text style={{ color: colors.muted, lineHeight: 21, marginBottom: 16 }}>
-        Adres uygulama sahibinin yayımladığı sunucuya ait olmalı. Telefonun
-        localhost adresini veya geçici önizleme bağlantısını kullanma. Adres
-        değiştiğinde güvenliğin için mevcut oturum kapatılır.
+        Yerel adres yalnızca bilgisayar ve telefon aynı Wi-Fi ağındayken çalışır;
+        bilgisayarda sunucu açık olmalıdır. Telefonun localhost adresini kullanma.
+        Adres değiştiğinde mevcut oturum kapatılır.
       </Text>
       <NetworkButton
         label="Kaydet ve girişe dön"

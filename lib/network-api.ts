@@ -3,11 +3,18 @@ import { Platform } from "react-native";
 import type { ImagePickerAsset } from "expo-image-picker";
 import type {
   NetworkConversation,
+  NetworkComment,
   NetworkMessage,
+  NetworkNotification,
   NetworkPost,
   NetworkStatus,
   NetworkUser,
   Visibility,
+  NetworkSharedFeed,
+  NetworkClubPrompt,
+  NetworkBoardItem,
+  NetworkClubEvent,
+  NetworkSharedFeedActivity,
 } from "@shared/network";
 import type { DesignState, SiteDesign } from "@shared/site-design";
 import { clearNetworkToken, getNetworkToken } from "./network-auth-storage";
@@ -18,6 +25,7 @@ import {
   parseNetworkToken,
 } from "./network-helpers";
 import { validatePickedBase64 } from "./network-media-helpers";
+import { BYTES_PER_MB, MAX_POST_IMAGE_BYTES } from "@shared/media-limits";
 export {
   apiErrorMessage,
   NetworkApiError,
@@ -25,7 +33,7 @@ export {
   parseNetworkToken,
 } from "./network-helpers";
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = MAX_POST_IMAGE_BYTES;
 const NETWORK_PREFIX = "/api/network";
 
 type RequestOptions = RequestInit & { skipAuthCleanup?: boolean };
@@ -36,6 +44,24 @@ function runtimeApiBase(): string {
   const configured =
     extra.apiBaseUrl ?? process.env.EXPO_PUBLIC_API_BASE_URL ?? "";
   return typeof configured === "string" ? configured : "";
+}
+
+function nativeDevelopmentApiBase(): string {
+  if (Platform.OS === "web") return "";
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (!hostUri) return "";
+  try {
+    const hostname = new URL(`http://${hostUri}`).hostname;
+    const host =
+      hostname === "localhost" || hostname === "127.0.0.1"
+        ? Platform.OS === "android"
+          ? "10.0.2.2"
+          : "localhost"
+        : hostname;
+    return `http://${host}:3000`;
+  } catch {
+    return "";
+  }
 }
 
 async function storedCustomBase(): Promise<string> {
@@ -53,7 +79,7 @@ export async function getNetworkApiBaseUrl(): Promise<string> {
   const custom = await storedCustomBase();
   if (custom) {
     try {
-      return normalizeApiBaseUrl(custom, Platform.OS !== "web");
+      return normalizeApiBaseUrl(custom, false);
     } catch {
       // An invalid saved value must not prevent checking the runtime fallback.
     }
@@ -61,23 +87,22 @@ export async function getNetworkApiBaseUrl(): Promise<string> {
   const runtime = runtimeApiBase();
   if (runtime) {
     try {
-      const allowDevRuntime =
-        Platform.OS !== "web" && typeof __DEV__ !== "undefined" && __DEV__;
-      return normalizeApiBaseUrl(
-        runtime,
-        Platform.OS !== "web" && !allowDevRuntime,
-      );
+      return normalizeApiBaseUrl(runtime, false);
     } catch {
-      // A preview/localhost value must not silently become a native endpoint.
       if (Platform.OS !== "web") return "";
     }
   }
-  // Web Preview may use the same origin and therefore a relative /api/network path.
-  return Platform.OS === "web" ? "" : "";
+  // On web, keep API calls on the page's own origin. This lets localhost
+  // development use localhost and a deployed web app share its production API
+  // with the native app, without sending users back to their own localhost.
+  if (Platform.OS === "web") return "";
+  const developmentBase = nativeDevelopmentApiBase();
+  if (developmentBase) return developmentBase;
+  return "http://localhost:3000";
 }
 
 export async function saveCustomApiBaseUrl(value: string): Promise<string> {
-  const normalized = normalizeApiBaseUrl(value, true);
+  const normalized = normalizeApiBaseUrl(value, false);
   const AsyncStorage = (
     await import("@react-native-async-storage/async-storage")
   ).default;
@@ -111,6 +136,9 @@ export async function networkRequest<T>(
 ): Promise<T> {
   const url = await networkUrl(path);
   const headers = new Headers(options.headers);
+  // The stable free ngrok URL displays an interstitial to non-browser clients
+  // unless they opt out. This is harmless on other API hosts.
+  if (Platform.OS !== "web") headers.set("ngrok-skip-browser-warning", "true");
   if (
     !headers.has("Content-Type") &&
     options.body &&
@@ -174,7 +202,8 @@ export async function login(email: string, password: string) {
 }
 
 export async function register(input: {
-  inviteToken: string;
+  inviteToken?: string;
+  captchaToken?: string;
   email: string;
   password: string;
   displayName: string;
@@ -204,8 +233,206 @@ export async function logout() {
   });
 }
 
-export async function feed() {
-  return networkRequest<{ posts: NetworkPost[] }>("/feed");
+export async function feed(options: { mode?: "recommended" | "chronological"; before?: number } = {}) {
+  const query = new URLSearchParams();
+  if (options.mode) query.set("mode", options.mode);
+  if (options.before) query.set("before", String(options.before));
+  const queryString = query.toString();
+  const suffix = queryString ? `?${queryString}` : "";
+  return networkRequest<{ posts: NetworkPost[]; nextCursor: number | null }>(`/feed${suffix}`);
+}
+
+export async function getFeedPreferences() {
+  return networkRequest<{ mode: "recommended" | "chronological"; categories: Array<{ slug: string; preference: "more" | "less"; expiresAt: string }> }>("/feed/preferences");
+}
+
+export async function saveFeedPreferences(input: {
+  mode?: "recommended" | "chronological";
+  categories?: Array<{ slug: string; preference: "more" | "less" | null; days?: number }>;
+}) {
+  return networkRequest<{ saved: boolean }>("/feed/preferences", { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export async function listSharedFeeds() {
+  return networkRequest<{ feeds: NetworkSharedFeed[] }>("/shared-feeds");
+}
+
+export async function listSharedFeedInvitations() {
+  return networkRequest<{ invitations: Array<Pick<NetworkSharedFeed, "id" | "name" | "description" | "ownerId">> }>("/shared-feeds/invitations");
+}
+
+export async function createSharedFeed(input: { name: string; description: string; categorySlugs: string[]; inviteAccountIds: number[] }) {
+  return networkRequest<{ feedId: number }>("/shared-feeds", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function deleteSharedFeed(feedId: number) {
+  return networkRequest<{ deleted: boolean }>(`/shared-feeds/${feedId}`, { method: "DELETE" });
+}
+
+export async function acceptSharedFeed(feedId: number) {
+  return networkRequest<{ joined: boolean }>(`/shared-feeds/${feedId}/accept`, { method: "POST" });
+}
+
+export async function getSharedFeedPosts(feedId: number, before?: number) {
+  const suffix = before ? `?before=${encodeURIComponent(String(before))}` : "";
+  return networkRequest<{ posts: NetworkPost[]; nextCursor: number | null }>(`/shared-feeds/${feedId}/posts${suffix}`);
+}
+
+export async function getSharedFeedActivities(feedId: number) {
+  return networkRequest<{ activities: NetworkSharedFeedActivity[] }>(`/shared-feeds/${feedId}/activities`);
+}
+
+export async function createSharedFeedActivity(feedId: number, input: { kind: "poll"; title: string; details: string; options: string[] } | { kind: "event"; title: string; details: string; startsAt: string; endsAt?: string | null }) {
+  return networkRequest<{ activityId: number }>(`/shared-feeds/${feedId}/activities`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function respondSharedFeedActivity(activityId: number, response: string) {
+  return networkRequest<{ saved: boolean }>(`/shared-feed-activities/${activityId}/response`, { method: "PUT", body: JSON.stringify({ response }) });
+}
+
+export async function getClubPrompt(clubId: number) {
+  return networkRequest<{ prompt: NetworkClubPrompt | null }>(`/clubs/${clubId}/prompt`);
+}
+
+export async function createClubPrompt(clubId: number, title: string, prompt: string) {
+  return networkRequest<{ promptId: number }>(`/clubs/${clubId}/prompts`, { method: "POST", body: JSON.stringify({ title, prompt }) });
+}
+
+export async function answerClubPrompt(promptId: number, body: string) {
+  return networkRequest<{ saved: boolean }>(`/club-prompts/${promptId}/responses`, { method: "POST", body: JSON.stringify({ body }) });
+}
+
+export async function getSharedBoard(scopeType: "club" | "conversation", scopeId: number) {
+  return networkRequest<{ board: { id: number; title: string; scopeType: "club" | "conversation"; scopeId: number } | null; items: NetworkBoardItem[] }>(`/boards/${scopeType}/${scopeId}`);
+}
+
+export async function addSharedBoardItem(scopeType: "club" | "conversation", scopeId: number, input: { postId?: number; url?: string; title: string; note?: string }) {
+  return networkRequest<{ itemId: number }>(`/boards/${scopeType}/${scopeId}/items`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function removeSharedBoardItem(scopeType: "club" | "conversation", scopeId: number, itemId: number) {
+  return networkRequest<{ removed: boolean }>(`/boards/${scopeType}/${scopeId}/items/${itemId}`, { method: "DELETE" });
+}
+
+export async function notifyAndroidUpdate(version: string, message: string) {
+  return networkRequest<{ notifiedAccounts: number; androidDevices: number; acceptedPushes: number }>("/admin/updates/notify", {
+    method: "POST",
+    body: JSON.stringify({ version, message }),
+  });
+}
+
+export type NetworkClub = {
+  id: number;
+  name: string;
+  description: string;
+  createdBy: number;
+  memberCount: number;
+  role: "owner" | "moderator" | "member" | "admin" | null;
+  locked: boolean;
+};
+export type NetworkClubMember = {
+  accountId: number;
+  displayName: string;
+  role: "owner" | "moderator" | "member";
+  joinedAt: string;
+};
+export type NetworkClubChannel = {
+  id: number;
+  clubId: number;
+  name: string;
+  kind: "text" | "voice" | "video";
+  category: string;
+  accessRole: "member" | "moderator" | "owner";
+  position: number;
+};
+export type NetworkClubMessage = {
+  id: number;
+  senderId: number;
+  senderName: string;
+  body: string;
+  isPinned: boolean;
+  createdAt: string;
+};
+
+export const listClubs = () => networkRequest<{ clubs: NetworkClub[] }>("/clubs");
+export const createClub = (name: string, description: string, password?: string) =>
+  networkRequest<{ clubId: number }>("/clubs", {
+    method: "POST",
+    body: JSON.stringify({ name, description, ...(password ? { password } : {}) }),
+  });
+export const joinClub = (clubId: number, password?: string) =>
+  networkRequest<{ joined: boolean }>(`/clubs/${clubId}/join`, { method: "POST", body: JSON.stringify(password ? { password } : {}) });
+export const getClub = (clubId: number) =>
+  networkRequest<{ club: NetworkClub; channels: NetworkClubChannel[]; members: NetworkClubMember[]; role: NetworkClub["role"] }>(`/clubs/${clubId}`);
+export const updateClub = (clubId: number, input: { name: string; description: string; password?: string }) =>
+  networkRequest<{ updated: boolean }>(`/clubs/${clubId}`, { method: "PATCH", body: JSON.stringify(input) });
+export const deleteClub = (clubId: number) =>
+  networkRequest<{ deleted: boolean }>(`/clubs/${clubId}`, { method: "DELETE" });
+export const deleteClubChannel = (clubId: number, channelId: number) =>
+  networkRequest<{ deleted: boolean }>(`/clubs/${clubId}/channels/${channelId}`, { method: "DELETE" });
+export const updateClubChannel = (clubId: number, channelId: number, input: { name: string; category: string; accessRole: "member" | "moderator" | "owner" }) =>
+  networkRequest<{ updated: boolean }>(`/clubs/${clubId}/channels/${channelId}`, { method: "PATCH", body: JSON.stringify(input) });
+export const removeClubMember = (clubId: number, accountId: number) =>
+  networkRequest<{ removed: boolean }>(`/clubs/${clubId}/members/${accountId}`, { method: "DELETE" });
+export const setClubMemberRole = (clubId: number, accountId: number, role: "member" | "moderator") =>
+  networkRequest<{ updated: boolean }>(`/clubs/${clubId}/members/${accountId}/role`, { method: "PATCH", body: JSON.stringify({ role }) });
+export const createClubChannel = (clubId: number, name: string, kind: "text" | "voice" | "video", category = "Genel", accessRole: "member" | "moderator" | "owner" = "member") =>
+  networkRequest<{ channelId: number }>(`/clubs/${clubId}/channels`, {
+    method: "POST",
+    body: JSON.stringify({ name, kind, category, accessRole }),
+  });
+export const getClubChannelMessages = (channelId: number, after = 0) =>
+  networkRequest<{ messages: NetworkClubMessage[] }>(`/club-channels/${channelId}/messages?after=${after}`);
+export const sendClubChannelMessage = (channelId: number, body: string) =>
+  networkRequest<{ message: NetworkClubMessage }>(`/club-channels/${channelId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+export const deleteClubChannelMessage = (channelId: number, messageId: number) =>
+  networkRequest<{ deleted: boolean }>(`/club-channels/${channelId}/messages/${messageId}`, { method: "DELETE" });
+export const pinClubChannelMessage = (channelId: number, messageId: number, pinned: boolean) =>
+  networkRequest<{ updated: boolean }>(`/club-channels/${channelId}/messages/${messageId}/pin`, { method: "PATCH", body: JSON.stringify({ pinned }) });
+
+export const getPostComments = (postId: number) =>
+  networkRequest<{ comments: NetworkComment[] }>(`/posts/${postId}/comments`);
+
+export const addPostComment = (postId: number, body: string) =>
+  networkRequest<{ comment: NetworkComment }>(`/posts/${postId}/comments`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+export const deletePostComment = (postId: number, commentId: number) =>
+  networkRequest<{ deleted: boolean }>(`/posts/${postId}/comments/${commentId}`, { method: "DELETE" });
+
+export const getNotifications = () =>
+  networkRequest<{ notifications: NetworkNotification[] }>("/notifications");
+
+export const markNotificationsRead = () =>
+  networkRequest<{ ok: boolean }>("/notifications/read", { method: "PATCH" });
+
+export const registerPushToken = (
+  token: string,
+  platform: "ios" | "android",
+  soundEnabled = false,
+  notificationPreferences?: { enabled: Record<string, boolean>; sounds: Record<string, boolean>; quietStart: string | null; quietEnd: string | null },
+) =>
+  networkRequest<{ ok: boolean }>("/notifications/push-token", {
+    method: "POST",
+    body: JSON.stringify({ token, platform, soundEnabled, ...(notificationPreferences ? { notificationPreferences, quietStart: notificationPreferences.quietStart, quietEnd: notificationPreferences.quietEnd } : {}) }),
+  });
+
+export const removePushToken = (token: string) =>
+  networkRequest<{ ok: boolean }>("/notifications/push-token", {
+    method: "DELETE",
+    body: JSON.stringify({ token }),
+  });
+
+export async function myPosts(before?: number) {
+  const suffix = before ? `?before=${encodeURIComponent(String(before))}` : "";
+  return networkRequest<{
+    posts: NetworkPost[];
+    nextCursor: number | null;
+  }>(`/me/posts${suffix}`);
 }
 
 export async function discover(query: string) {
@@ -293,10 +520,24 @@ export async function createPost(
   body: string,
   visibility: Visibility,
   mediaId?: number,
+  categories: string[] = ["general"],
 ) {
   return networkRequest<{ post: NetworkPost }>("/posts", {
     method: "POST",
-    body: JSON.stringify({ body, visibility, mediaId }),
+    body: JSON.stringify({ body, visibility, mediaId, categories }),
+  });
+}
+
+export async function trackPostView(postId: number, dwellMs: number) {
+  return networkRequest<{ message: string }>(`/posts/${postId}/view`, {
+    method: "POST",
+    body: JSON.stringify({ dwellMs }),
+  });
+}
+
+export async function trackPostClick(postId: number) {
+  return networkRequest<{ message: string }>(`/posts/${postId}/click`, {
+    method: "POST",
   });
 }
 
@@ -383,6 +624,12 @@ export async function sendMessage(
   );
 }
 
+export const startDirectCall = (conversationId: number, kind: "voice" | "video") =>
+  networkRequest<{ roomId: string }>(`/conversations/${conversationId}/calls`, {
+    method: "POST",
+    body: JSON.stringify({ kind }),
+  });
+
 export async function startConversation(userId: number) {
   return networkRequest<{ conversationId: number }>("/conversations", {
     method: "POST",
@@ -402,6 +649,64 @@ export async function report(input: {
   });
 }
 
+export async function submitBetaFeedback(category: "bug" | "idea" | "usability" | "other", message: string) {
+  return networkRequest<{ message: string }>("/beta-feedback", { method: "POST", body: JSON.stringify({ category, message }) });
+}
+
+export async function getMyBetaFeedback() {
+  return networkRequest<{ feedback: Array<{ id: number; category: "bug" | "idea" | "usability" | "other"; message: string; status: "open" | "reviewing" | "resolved"; createdAt: string; updatedAt: string }> }>("/beta-feedback/mine");
+}
+
+export async function getBetaFeedback() {
+  return networkRequest<{ feedback: Array<{ id: number; accountId: number; displayName: string; username: string | null; category: "bug" | "idea" | "usability" | "other"; message: string; status: "open" | "reviewing" | "resolved"; createdAt: string; updatedAt: string }> }>("/admin/beta-feedback");
+}
+
+export async function updateBetaFeedback(id: number, status: "open" | "reviewing" | "resolved") {
+  return networkRequest<{ message: string }>(`/admin/beta-feedback/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+}
+
+export async function searchAdminAccounts(query: string) {
+  return networkRequest<{ accounts: Array<{ id: number; displayName: string; username: string | null; role: "member" | "admin" | "owner" | "moderator"; disabled: boolean; createdAt: string }> }>(`/admin/accounts?q=${encodeURIComponent(query)}`);
+}
+
+export async function moderateAccount(id: number, action: "freeze" | "ban" | "restore", reason: string) {
+  return networkRequest<{ suspended: boolean; action: "freeze" | "ban" | "restore" }>(`/admin/accounts/${id}/suspension`, { method: "PATCH", body: JSON.stringify({ action, reason }) });
+}
+
+export async function getAccountModerationActions() {
+  return networkRequest<{ actions: Array<{ id: number; targetName: string; action: "suspend" | "freeze" | "ban" | "restore"; reason: string; actorName: string | null; createdAt: string }> }>("/admin/account-actions");
+}
+
+export type YilanLeaderboardEntry = { accountId: number; displayName: string; username: string | null; bestScore: number; totalPoints: number; gamesPlayed: number };
+
+export async function getYilanLeaderboard(limit = 20) {
+  return networkRequest<{ leaderboard: YilanLeaderboardEntry[] }>(`/games/yilan/leaderboard?limit=${limit}`);
+}
+
+export async function submitYilanScore(score: number, durationSeconds: number) {
+  return networkRequest<{ saved: boolean; score: number }>("/games/yilan/score", { method: "POST", body: JSON.stringify({ score, durationSeconds }) });
+}
+
+export async function getAdminSystemStatus() {
+  return networkRequest<{ status: "ok"; version: string; database: "connected"; activeAccounts: number; posts: number; clubs: number; openReports: number; pendingFeedback: number; checkedAt: string }>("/admin/system-status");
+}
+
+export async function getClubEvents(clubId: number) {
+  return networkRequest<{ events: NetworkClubEvent[] }>(`/clubs/${clubId}/events`);
+}
+
+export async function createClubEvent(clubId: number, input: { title: string; description: string; location: string; startsAt: string; endsAt?: string | null }) {
+  return networkRequest<{ eventId: number }>(`/clubs/${clubId}/events`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function rsvpClubEvent(eventId: number, status: "going" | "interested" | "none") {
+  return networkRequest<{ status: "going" | "interested" | null }>(`/club-events/${eventId}/rsvp`, { method: "PUT", body: JSON.stringify({ status }) });
+}
+
+export async function deleteClubEvent(eventId: number) {
+  return networkRequest<{ removed: boolean }>(`/club-events/${eventId}`, { method: "DELETE" });
+}
+
 export async function resendVerification(email: string) {
   return networkRequest<{ message: string }>("/email/resend", {
     method: "POST",
@@ -409,10 +714,10 @@ export async function resendVerification(email: string) {
   });
 }
 
-export async function verifyEmail(token: string) {
+export async function verifyEmail(email: string, code: string) {
   return networkRequest<{ message: string }>("/email/verify", {
     method: "POST",
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ email, code }),
   });
 }
 
@@ -475,7 +780,10 @@ export async function networkMediaUrl(id: number, still = false): Promise<string
 
 export async function networkMediaHeaders(): Promise<Record<string, string>> {
   const token = await getNetworkToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return {
+    ...(Platform.OS !== "web" ? { "ngrok-skip-browser-warning": "true" } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
 }
 
 export async function fetchNetworkMedia(id: number, still = false): Promise<Blob> {
@@ -509,14 +817,14 @@ export async function pickedAssetToBase64(
     !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(asset.mimeType)
   ) {
     throw new NetworkApiError(
-      "Yalnızca JPEG, PNG veya WebP görseller kabul edilir.",
+      "Yalnızca JPEG, PNG, WebP veya GIF görseller kabul edilir.",
       0,
       "UNSUPPORTED_MEDIA",
     );
   }
   if (asset.fileSize && asset.fileSize > maxBytes)
     throw new NetworkApiError(
-      `Görsel ${Math.round(maxBytes / 1048576)} MiB sınırını aşamaz.`,
+      `Görsel ${Math.round(maxBytes / BYTES_PER_MB)} MB sınırını aşamaz.`,
       0,
       "MEDIA_TOO_LARGE",
     );
@@ -526,7 +834,7 @@ export async function pickedAssetToBase64(
   const buffer = await response.arrayBuffer();
   if (buffer.byteLength > maxBytes)
     throw new NetworkApiError(
-      `Görsel ${Math.round(maxBytes / 1048576)} MiB sınırını aşamaz.`,
+      `Görsel ${Math.round(maxBytes / BYTES_PER_MB)} MB sınırını aşamaz.`,
       0,
       "MEDIA_TOO_LARGE",
     );

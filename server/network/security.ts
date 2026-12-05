@@ -1,10 +1,13 @@
 import {
+  createHmac,
   createHash,
+  randomInt,
   randomBytes,
   scrypt as scryptCallback,
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
+import { MAX_POST_IMAGE_BYTES } from "../../shared/media-limits";
 
 function scrypt(
   password: string,
@@ -31,10 +34,10 @@ export const DUMMY_PASSWORD_HASH = DUMMY_HASH;
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 256;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-export const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+export const EMAIL_VERIFY_TTL_MS = 10 * 60 * 1000;
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 export const INVITE_MAX_DAYS = 30;
-export const MAX_MEDIA_INPUT_BYTES = 5 * 1024 * 1024;
+export const MAX_MEDIA_INPUT_BYTES = MAX_POST_IMAGE_BYTES;
 export const MAX_MEDIA_PIXELS = 25_000_000;
 
 export const emailSchema = z.string().trim().email().max(320);
@@ -52,6 +55,22 @@ export function normalizeEmail(email: string): string {
 
 export function randomOpaqueToken(bytes = 32): string {
   return randomBytes(bytes).toString("base64url");
+}
+
+export function randomEmailVerificationCode(): string {
+  return randomInt(0, 1_000_000).toString().padStart(6, "0");
+}
+
+export function hashEmailVerificationCode(
+  accountId: number,
+  code: string,
+): string {
+  const secret = process.env.NETWORK_EMAIL_CODE_SECRET;
+  if (!secret || secret.length < 32)
+    throw new Error("email_code_secret_not_configured");
+  return createHmac("sha256", secret)
+    .update(`${accountId}:${code}`, "utf8")
+    .digest("hex");
 }
 
 export function hashOpaqueToken(token: string): string {
@@ -112,7 +131,13 @@ function parsePasswordHash(encoded: string): {
   if (
     !Number.isSafeInteger(N) ||
     !Number.isSafeInteger(r) ||
-    !Number.isSafeInteger(p)
+    !Number.isSafeInteger(p) ||
+    N < 2 ||
+    N > SCRYPT_N ||
+    (N & (N - 1)) !== 0 ||
+    r < 1 ||
+    r > SCRYPT_R ||
+    p !== SCRYPT_P
   )
     return null;
   try {

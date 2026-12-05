@@ -9,33 +9,29 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import {
-  NetworkHeader,
-  NetworkScreen,
-} from "@/components/network/NetworkUI";
 import { CreateRoomDialog } from "@/components/network/CreateRoomDialog";
 import { RoomsSidebar } from "@/components/network/RoomsSidebar";
-import { ROOM } from "@/components/network/rooms-theme";
+import { useRoomPalette } from "@/components/network/rooms-theme";
 import { listRooms, type RoomSummary } from "@/lib/network-rooms";
-import { useNetworkTheme } from "@/lib/network-theme";
+import { MenuButton, useOpenNavigationDrawer } from "@/components/network/NavigationContext";
 
 export default function RoomsScreen() {
   const router = useRouter();
-  const { colors } = useNetworkTheme();
+  const ROOM = useRoomPalette();
   const { width } = useWindowDimensions();
+  const openNavigation = useOpenNavigationDrawer();
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [creating, setCreating] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      if (Platform.OS !== "web") return undefined;
       let active = true;
       const load = () =>
         listRooms()
           .then((result) => active && setRooms(result.rooms))
           .catch(() => undefined);
       void load();
-      const timer = setInterval(load, 4000);
+      const timer = setInterval(load, Platform.OS === "web" ? 4_000 : 10_000);
       return () => {
         active = false;
         clearInterval(timer);
@@ -43,24 +39,11 @@ export default function RoomsScreen() {
     }, []),
   );
 
-  if (Platform.OS !== "web")
-    return (
-      <NetworkScreen scroll>
-        <NetworkHeader
-          title="Odalar"
-          subtitle="Sesli ve görüntülü odalar şimdilik web sürümünde"
-        />
-        <Text style={{ color: colors.muted }}>
-          Odalara tarayıcıdan katılabilirsin.
-        </Text>
-      </NetworkScreen>
-    );
-
   const open = (room: RoomSummary) => router.push(`/room/${room.id}` as never);
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: ROOM.bg }}>
       {width >= 900 ? <RoomsSidebar onSelect={open} /> : null}
-      <ScrollView contentContainerStyle={{ padding: 28 }}>
+      <ScrollView contentContainerStyle={{ padding: Platform.OS === "web" ? 28 : 18 }}>
         <View
           style={{
             borderRadius: 22,
@@ -71,26 +54,21 @@ export default function RoomsScreen() {
             marginBottom: 24,
           }}
         >
-          <View
-            style={{
-              width: 54,
-              height: 54,
-              borderRadius: 17,
-              backgroundColor: ROOM.accent,
-              alignItems: "center",
-              justifyContent: "center",
-              marginBottom: 16,
-            }}
-          >
-            <MaterialIcons name="graphic-eq" size={30} color="#fff" />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 }}>
+            {openNavigation ? <MenuButton onPress={openNavigation} /> : null}
+            <View style={{ width: 54, height: 54, borderRadius: 17, backgroundColor: ROOM.accent, alignItems: "center", justifyContent: "center" }}>
+              <MaterialIcons name="graphic-eq" size={30} color="#fff" />
+            </View>
           </View>
           <Text style={{ color: ROOM.text, fontSize: 28, fontWeight: "900" }}>
             Odalar
           </Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/clubs" as never)} style={{ alignSelf: "flex-start", minHeight: 40, justifyContent: "center", marginTop: 8 }}>
+            <Text style={{ color: ROOM.live, fontWeight: "800" }}>Kulüpleri keşfet →</Text>
+          </Pressable>
           <Text style={{ color: ROOM.muted, fontSize: 15.5, lineHeight: 23, marginTop: 8, maxWidth: 560 }}>
-            Üyelerle sesli ya da görüntülü konuş. Soldaki listeden bir odaya
-            geç ya da artı düğmesiyle yeni bir oda aç. Katılırken tarayıcı
-            kamera/mikrofon iznini isteyecek; istemezsen dinleyici olarak girebilirsin.
+            Üyelerle sesli ya da görüntülü konuş. Açık bir odaya katıl veya yeni
+            oda kur. Katılırken cihazın kamera ve mikrofon izni istenir.
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -162,6 +140,7 @@ export default function RoomsScreen() {
         onClose={() => setCreating(false)}
         onCreated={(room) => {
           setCreating(false);
+          setRooms((current) => [room, ...current.filter((item) => item.id !== room.id)]);
           open(room);
         }}
       />

@@ -104,12 +104,17 @@ function originMatchesRequestHost(
 }
 
 function configuredLocalExpoWebOrigins(): Set<string> {
+  const packager = configuredOrigin("EXPO_PACKAGER_PROXY_URL");
+  const preview = configuredOrigin("EXPO_WEB_PREVIEW_URL");
   const origins = new Set<string>();
-  for (const name of [
-    "EXPO_PACKAGER_PROXY_URL",
-    "EXPO_WEB_PREVIEW_URL",
-  ] as const) {
-    const origin = configuredOrigin(name);
+  // Keep the conventional Metro origins for local development only when the
+  // runtime has not supplied explicit origins. Explicit configuration narrows
+  // the allowlist to those exact origins.
+  if (process.env.NODE_ENV !== "production" && !packager && !preview) {
+    origins.add("http://localhost:8081");
+    origins.add("http://127.0.0.1:8081");
+  }
+  for (const origin of [packager, preview]) {
     if (!origin) continue;
     const url = new URL(origin);
     if (url.protocol === "http:" && isLoopbackApiHost(url.hostname))
@@ -133,6 +138,7 @@ export function createCorsMiddleware(
     }
     const loopbackOrigin = originHasLoopbackHostname(origin);
     const allowedLocalOrigin =
+      loopbackOrigin &&
       localApiRequest(req.hostname) &&
       configuredLocalExpoWebOrigins().has(origin);
     const allowedConfiguredOrigin =

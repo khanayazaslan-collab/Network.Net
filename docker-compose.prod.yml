@@ -34,11 +34,34 @@ services:
         condition: service_healthy
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        EXPO_PUBLIC_TURNSTILE_SITE_KEY: ${EXPO_PUBLIC_TURNSTILE_SITE_KEY:-}
     restart: unless-stopped
     environment:
       DATABASE_URL: mysql://network:${DB_PASSWORD}@db:3306/network
       NETWORK_OWNER_PASSWORD: ${NETWORK_OWNER_PASSWORD}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      NETWORK_EMAIL_CODE_SECRET: ${NETWORK_EMAIL_CODE_SECRET:-}
+      CLOUDFLARE_TURNSTILE_SECRET_KEY: ${CLOUDFLARE_TURNSTILE_SECRET_KEY:-}
+      NETWORK_TURN_URLS: ${NETWORK_TURN_URLS:-}
+      NETWORK_TURN_SHARED_SECRET: ${NETWORK_TURN_SHARED_SECRET:-}
+      NETWORK_PUBLIC_URL: ${NETWORK_PUBLIC_URL:-}
+      IYZICO_BASE_URL: ${IYZICO_BASE_URL:-https://sandbox-api.iyzipay.com}
+      IYZICO_API_KEY: ${IYZICO_API_KEY:-}
+      IYZICO_SECRET_KEY: ${IYZICO_SECRET_KEY:-}
+      IYZICO_MERCHANT_ID: ${IYZICO_MERCHANT_ID:-}
+      IYZICO_PLAN_REF_NETTER_MONTHLY: ${IYZICO_PLAN_REF_NETTER_MONTHLY:-}
+      IYZICO_PLAN_REF_NETWORKER_MONTHLY: ${IYZICO_PLAN_REF_NETWORKER_MONTHLY:-}
+      IYZICO_PLAN_REF_NETRUNNER_MONTHLY: ${IYZICO_PLAN_REF_NETRUNNER_MONTHLY:-}
+      IYZICO_PLAN_REF_NETTER_YEARLY: ${IYZICO_PLAN_REF_NETTER_YEARLY:-}
+      IYZICO_PLAN_REF_NETWORKER_YEARLY: ${IYZICO_PLAN_REF_NETWORKER_YEARLY:-}
+      IYZICO_PLAN_REF_NETRUNNER_YEARLY: ${IYZICO_PLAN_REF_NETRUNNER_YEARLY:-}
       PORT: "3000"
       LOCAL_STORAGE_DIR: /app/data/storage
     volumes:
@@ -55,6 +78,19 @@ services:
     command: tunnel --no-autoupdate --url http://app:3000
     depends_on:
       - app
+
+  # Optional: account-bound, stable HTTPS URL. Set NGROK_AUTHTOKEN in an
+  # ignored local env file, then start with --profile ngrok.
+  ngrok:
+    image: ngrok/ngrok:latest
+    profiles: ["ngrok"]
+    restart: unless-stopped
+    command: ["http", "app:3000", "--url", "https://willow-encroach-stability.ngrok-free.dev", "--log", "stdout", "--log-format", "logfmt"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?Set NGROK_AUTHTOKEN in .env.ngrok}
+    depends_on:
+      app:
+        condition: service_started
 
 volumes:
   network_db:

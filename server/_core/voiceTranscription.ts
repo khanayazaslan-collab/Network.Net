@@ -114,7 +114,7 @@ export async function transcribeAudio(
       mimeType = response.headers.get("content-type") || "audio/mpeg";
 
       // Check file size (16MB limit)
-      const sizeMB = audioBuffer.length / (1024 * 1024);
+      const sizeMB = audioBuffer.length / 1_000_000;
       if (sizeMB > 16) {
         return {
           error: "Audio file exceeds maximum size limit",

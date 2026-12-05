@@ -5,13 +5,21 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "react-native-reanimated";
-import { Platform } from "react-native";
+import { DeviceEventEmitter, Platform } from "react-native";
 import "@/lib/_core/nativewind-pressable";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { NetworkDesignProvider } from "@/lib/network-design";
 import { NetworkThemeProvider } from "@/lib/network-theme";
 import { GlobalBackButton } from "@/components/network/GlobalBackButton";
+import { NetworkUpdatePrompt } from "@/components/network/NetworkUpdatePrompt";
+import { NetworkEffectsHost } from "@/components/network/NetworkEffectsHost";
+import { NavigationShell } from "@/components/network/NavigationShell";
 import { NetworkAuthProvider } from "@/lib/network-auth";
+import { useNetworkAuth } from "@/lib/network-auth";
+import { requestNotificationPermissionOnce, syncGrantedPushNotifications } from "@/lib/network-push";
+import * as Notifications from "expo-notifications";
+import { playNetworkEffect, stopNetworkEffect } from "@/lib/network-effects";
+import { useRouter } from "expo-router";
 import {
   SafeAreaFrameContext,
   SafeAreaInsetsContext,
@@ -28,6 +36,43 @@ import {
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
+
+function PushRegistrationSync() {
+  const router = useRouter();
+  const { authState } = useNetworkAuth();
+  useEffect(() => {
+    if (authState === "authenticated") {
+      void requestNotificationPermissionOnce()
+        .catch(() => undefined)
+        .finally(() => void syncGrantedPushNotifications().catch(() => undefined));
+    }
+  }, [authState]);
+  useEffect(() => {
+    const received = Notifications.addNotificationReceivedListener((notification) => {
+      const data = notification.request.content.data ?? {};
+      playNetworkEffect(data.kind === "call" ? "call" : "notification");
+    });
+    const response = Notifications.addNotificationResponseReceivedListener((event) => {
+      const data = event.notification.request.content.data ?? {};
+      if (typeof data.entityId === "number" && data.kind === "call") {
+        stopNetworkEffect("call");
+        router.push(`/messages/${data.entityId}` as never);
+      } else if (typeof data.entityId === "number" && data.kind === "message")
+        router.push(`/messages/${data.entityId}` as never);
+      else if (data.kind === "update") {
+        router.push("/(tabs)" as never);
+        DeviceEventEmitter.emit("network.update.check");
+      }
+      else if (data.kind === "like" || data.kind === "comment")
+        router.push("/(tabs)" as never);
+    });
+    return () => {
+      received.remove();
+      response.remove();
+    };
+  }, [router]);
+  return null;
+}
 
 export const unstable_settings = {
   anchor: "(tabs)",
@@ -96,14 +141,20 @@ export default function RootLayout() {
           {/* If a screen needs the native header, explicitly enable it and set a human title via Stack.Screen options. */}
           {/* in order for ios apps tab switching to work properly, use presentation: "fullScreenModal" for login page, whenever you decide to use presentation: "modal*/}
           <NetworkAuthProvider>
+            <PushRegistrationSync />
             <NetworkDesignProvider>
               <NetworkThemeProvider>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="auth" />
-                  <Stack.Screen name="oauth/callback" />
-                </Stack>
+                <NavigationShell>
+                  <Stack screenOptions={{ headerShown: false }}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen name="premium" />
+                    <Stack.Screen name="auth" />
+                    <Stack.Screen name="oauth/callback" />
+                  </Stack>
+                </NavigationShell>
                 <GlobalBackButton />
+                <NetworkUpdatePrompt />
+                <NetworkEffectsHost />
                 <StatusBar style="auto" />
               </NetworkThemeProvider>
             </NetworkDesignProvider>

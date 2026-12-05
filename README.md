@@ -4,7 +4,7 @@ Android için Expo Router / React Native / TypeScript uygulaması ve bağımsız
 
 ## Çalıştırma
 
-Platform mobil proje çalışma dizini `/home/ubuntu/networkapp`'dir. Sabit portlar Metro için 8081, API için 3000'dür. Bağımlılıklar lockfile/pnpm ile kurulur; yeni şema için `pnpm db:push`, kaynak kontrolü için `pnpm check` ve DB'ye yazmayan testler için `pnpm test` kullanılır. `pnpm dev` her iki geliştirme servisini çalıştırır. `pnpm build` backend bundle'ına ek olarak Expo web frontend'ini `web-dist` içine export eder. Production Express aynı HTTPS origin'inde API ve installable PWA sunar; web istemcisi göreli `/api/network` kullanır.
+Web/API Docker üzerinden `http://localhost:3000` adresinde, mobil Metro ise `8081` portunda çalışır. Windows'ta web için `localhost.cmd`, mobil Expo Go için `mobile_windows.cmd` kullanılır. `npm run dev` yalnızca mobil Metro'yu başlatır; `npm run mobile:android` ve `npm run mobile:ios` emülatör/simülatör içindir. `pnpm build` backend bundle'ına ek olarak Expo web frontend'ini `web-dist` içine export eder. Web istemcisi aynı sunucudaki göreli `/api/network` API'sini kullanır; mobil geliştirme cihazı Metro adresinden bilgisayarın API adresini bulur. Ayrıntılar `WEB_MOBIL_GELISTIRME.md` içindedir.
 
 ## API ve hesaplar
 

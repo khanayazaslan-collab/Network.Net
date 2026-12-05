@@ -6,7 +6,7 @@ import { useNetworkAuth } from "@/lib/network-auth";
 import { listRooms, type RoomSummary } from "@/lib/network-rooms";
 import { CreateRoomDialog } from "./CreateRoomDialog";
 import { NetworkAvatar } from "./NetworkUI";
-import { ROOM } from "./rooms-theme";
+import { useRoomPalette } from "./rooms-theme";
 
 /** Discord tarzı kanal listesi: Sesli / Görüntülü kategoriler, katılımcılar altta, kullanıcı paneli en altta. */
 export function RoomsSidebar({
@@ -19,6 +19,7 @@ export function RoomsSidebar({
   width?: number;
 }) {
   const router = useRouter();
+  const ROOM = useRoomPalette();
   const { user } = useNetworkAuth();
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [creating, setCreating] = useState(false);

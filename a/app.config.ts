@@ -39,6 +39,8 @@ const env = {
   androidPackage: bundleId,
 };
 
+
+
 // Expo serializes this browser-safe subset into native and web bundles. The server-only
 // MANUS_API_KEY and MANUS_JWT_SECRET must never enter this object.
 const publicRuntime = {
@@ -64,7 +66,12 @@ const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
   version: "1.0.0",
-  extra: publicRuntime,
+ extra: {
+  ...publicRuntime,
+  eas: {
+    projectId: "6223c301-1a65-4945-92ae-bb0161c123bd"
+  }
+},
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
@@ -111,6 +118,7 @@ const config: ExpoConfig = {
   plugins: [
     "expo-asset",
     "expo-router",
+    "expo-video",
     [
       "expo-image-picker",
       {

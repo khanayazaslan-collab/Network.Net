@@ -39,8 +39,8 @@ export default function LoginScreen() {
   };
   return (
     <AuthShell
-      title="İçeriye davetle gir."
-      subtitle="NETWORK, tanıdıklarınla sakin ve kapalı bir akış paylaşmak için tasarlandı."
+      title="NETWORK'e giriş yap."
+      subtitle="Hesabına e-posta adresin ve parolanla güvenle giriş yap."
     >
       <NetworkStatusCard />
       <NetworkInlineMessage message={error} />
@@ -116,7 +116,7 @@ export default function LoginScreen() {
               paddingTop: 10,
             }}
           >
-            Davet kodum var, kayıt olacağım
+            Yeni hesap oluştur
           </Text>
         </Link>
         <Link href="/auth/setup" asChild>

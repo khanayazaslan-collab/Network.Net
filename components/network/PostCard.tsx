@@ -1,10 +1,22 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { Pressable, Text, View } from "react-native";
-import type { NetworkPost } from "@shared/network";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Pressable, Text, TextInput, View } from "react-native";
+import type { NetworkComment, NetworkPost } from "@shared/network";
 import { useNetworkTheme } from "@/lib/network-theme";
 import { NetworkAvatar, NetworkImage } from "./NetworkUI";
 import { NetworkVideo } from "./NetworkVideo";
 import { OwnerBadge } from "./OwnerBadge";
+import { NetworkConfirm } from "./NetworkUI";
+import { useNetworkAuth } from "@/lib/network-auth";
+import {
+  addPostComment,
+  deletePostComment,
+  deletePost,
+  getPostComments,
+  trackPostClick,
+  trackPostView,
+} from "@/lib/network-api";
+import { playNetworkEffect } from "@/lib/network-effects";
 
 /**
  * Gönderi kartı (X'teki gibi): solda avatar sütunu, sağda ad/zaman, metin, medya ve
@@ -19,13 +31,111 @@ export function PostCard({
   onAuthorPress,
 }: {
   post: NetworkPost;
-  onLike: () => void;
+  onLike: () => void | boolean | Promise<void | boolean>;
   onEdit?: () => void;
   onDelete?: () => void;
   onReport?: () => void;
   onAuthorPress?: () => void;
 }) {
   const { colors } = useNetworkTheme();
+  const { user } = useNetworkAuth();
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [comments, setComments] = useState<NetworkComment[]>([]);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [commentError, setCommentError] = useState("");
+  const [commentBusy, setCommentBusy] = useState(false);
+  const commentBusyRef = useRef(false);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [deleteCommentTarget, setDeleteCommentTarget] = useState<number | null>(null);
+  const [deletePostPrompt, setDeletePostPrompt] = useState(false);
+  const [postRemoved, setPostRemoved] = useState(false);
+  const likeBusyRef = useRef(false);
+  const heartScale = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const startedAt = Date.now();
+    const timer = setTimeout(() => {
+      void trackPostView(post.id, Math.min(Date.now() - startedAt, 300_000)).catch(
+        () => undefined,
+      );
+    }, 2_000);
+    return () => clearTimeout(timer);
+  }, [post.id]);
+  const openAuthor = () => {
+    void trackPostClick(post.id).catch(() => undefined);
+    onAuthorPress?.();
+  };
+  const toggleComments = async () => {
+    const opening = !commentsOpen;
+    setCommentsOpen(opening);
+    setCommentError("");
+    if (opening) {
+      try {
+        setComments((await getPostComments(post.id)).comments);
+      } catch {
+        setCommentError("Yorumlar yüklenemedi.");
+      }
+    }
+  };
+  const submitComment = async () => {
+    const body = commentDraft.trim();
+    if (!body || commentBusyRef.current) return;
+    commentBusyRef.current = true;
+    setCommentBusy(true);
+    setCommentError("");
+    try {
+      const result = await addPostComment(post.id, body);
+      setComments((current) => [...current, result.comment].slice(-100));
+      setCommentDraft("");
+      playNetworkEffect("comment");
+    } catch {
+      setCommentError("Yorum gönderilemedi.");
+    } finally {
+      commentBusyRef.current = false;
+      setCommentBusy(false);
+    }
+  };
+  const removeComment = async () => {
+    if (deleteCommentTarget === null) return;
+    const commentId = deleteCommentTarget;
+    try {
+      await deletePostComment(post.id, commentId);
+      setComments((items) => items.filter((item) => item.id !== commentId));
+      setCommentError("");
+    } catch {
+      setCommentError("Yorum silinemedi. Tekrar dene.");
+    } finally {
+      setDeleteCommentTarget(null);
+    }
+  };
+  const removeOwnPost = async () => {
+    try {
+      await deletePost(post.id);
+      setPostRemoved(true);
+    } catch {
+      setCommentError("Gönderi silinemedi. Tekrar dene.");
+    } finally {
+      setDeletePostPrompt(false);
+    }
+  };
+  const handleLike = async () => {
+    if (likeBusyRef.current) return;
+    likeBusyRef.current = true;
+    setLikeBusy(true);
+    try {
+      const succeeded = await onLike();
+      if (succeeded === false || post.liked) return;
+      Animated.sequence([
+        Animated.spring(heartScale, { toValue: 1.18, speed: 24, bounciness: 7, useNativeDriver: true }),
+        Animated.spring(heartScale, { toValue: 1, speed: 18, bounciness: 5, useNativeDriver: true }),
+      ]).start();
+      playNetworkEffect("like", { visual: false });
+    } catch {
+      // Parent surfaces the API error; keep failed likes quiet and retryable.
+    } finally {
+      likeBusyRef.current = false;
+      setLikeBusy(false);
+    }
+  };
   const time = new Date(post.createdAt).toLocaleDateString("tr-TR", {
     day: "numeric",
     month: "short",
@@ -43,6 +153,7 @@ export function PostCard({
     justifyContent: "center",
     borderRadius: 20,
   } as const;
+  if (postRemoved) return null;
   return (
     <View
       style={{
@@ -59,7 +170,7 @@ export function PostCard({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${post.author.displayName} profilini aç`}
-        onPress={onAuthorPress}
+        onPress={openAuthor}
       >
         <NetworkAvatar
           name={post.author.displayName}
@@ -71,7 +182,7 @@ export function PostCard({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Pressable
             accessibilityRole="button"
-            onPress={onAuthorPress}
+            onPress={openAuthor}
             style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}
           >
             <Text
@@ -81,6 +192,15 @@ export function PostCard({
               {post.author.displayName}
             </Text>
             <OwnerBadge user={post.author} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Yorumları aç"
+            onPress={() => void toggleComments()}
+            style={{ ...iconButton, flexDirection: "row", gap: 5, paddingHorizontal: 8 }}
+          >
+            <MaterialIcons name="chat-bubble-outline" size={20} color={colors.muted} />
+            <Text style={{ color: colors.muted, fontSize: 13, fontWeight: "700" }}>{commentsOpen ? comments.length : "Yorum"}</Text>
           </Pressable>
           <Text style={{ color: colors.muted, fontSize: 13 }}>
             · {time} · {visibility}
@@ -96,6 +216,41 @@ export function PostCard({
             </Pressable>
           ) : null}
         </View>
+        {commentsOpen ? (
+          <View style={{ borderTopWidth: 1, borderTopColor: colors.border, marginTop: 8, paddingTop: 10, gap: 8 }}>
+            {comments.map((comment) => (
+              <View key={comment.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, backgroundColor: colors.background, borderRadius: 10, padding: 9 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ color: colors.accent, fontWeight: "800", fontSize: 12 }}>{comment.authorName}</Text>
+                  <Text style={{ color: colors.text, marginTop: 2 }}>{comment.body}</Text>
+                </View>
+                {user?.id === comment.authorId ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Kendi yorumunu sil" onPress={() => setDeleteCommentTarget(comment.id)} style={iconButton}>
+                    <MaterialIcons name="delete-outline" size={18} color={colors.muted} />
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+            {commentError ? <Text style={{ color: colors.error, fontSize: 12 }}>{commentError}</Text> : null}
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+              <TextInput
+                value={commentDraft}
+                onChangeText={setCommentDraft}
+                onSubmitEditing={() => void submitComment()}
+                returnKeyType="send"
+                blurOnSubmit
+                editable={!commentBusy}
+                maxLength={1000}
+                placeholder="Yorum yaz…"
+                placeholderTextColor={colors.muted}
+                style={{ flex: 1, minHeight: 42, borderRadius: 12, paddingHorizontal: 12, backgroundColor: colors.background, color: colors.text }}
+              />
+              <Pressable accessibilityRole="button" accessibilityLabel="Yorumu gönder" accessibilityState={{ disabled: commentBusy || !commentDraft.trim(), busy: commentBusy }} disabled={commentBusy || !commentDraft.trim()} onPress={() => void submitComment()} style={{ minWidth: 50, minHeight: 42, alignItems: "center", justifyContent: "center" }}>
+                {commentBusy ? <ActivityIndicator size="small" color={colors.accent} /> : <MaterialIcons name="send" size={20} color={colors.accent} />}
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
         {post.body ? (
           <Text
             style={{
@@ -147,20 +302,25 @@ export function PostCard({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={post.liked ? "Beğeniyi kaldır" : "Gönderiyi beğen"}
-            onPress={onLike}
+            accessibilityState={{ disabled: likeBusy, busy: likeBusy, selected: post.liked }}
+            disabled={likeBusy}
+            onPress={() => void handleLike()}
             style={{
               ...iconButton,
               flexDirection: "row",
               gap: 6,
               paddingHorizontal: 10,
               backgroundColor: post.liked ? colors.accentSoft : "transparent",
+              opacity: likeBusy ? 0.65 : 1,
             }}
           >
-            <MaterialIcons
-              name={post.liked ? "favorite" : "favorite-border"}
-              size={21}
-              color={post.liked ? colors.error : colors.muted}
-            />
+            <Animated.View style={{ transform: [{ scale: heartScale }] }}>
+              <MaterialIcons
+                name={post.liked ? "favorite" : "favorite-border"}
+                size={21}
+                color={post.liked ? colors.error : colors.muted}
+              />
+            </Animated.View>
             <Text
               style={{
                 color: post.liked ? colors.error : colors.muted,
@@ -181,11 +341,11 @@ export function PostCard({
               <MaterialIcons name="edit" size={19} color={colors.muted} />
             </Pressable>
           ) : null}
-          {onDelete ? (
+          {onDelete || user?.id === post.author.id ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Gönderiyi sil"
-              onPress={onDelete}
+              onPress={onDelete ?? (() => setDeletePostPrompt(true))}
               style={iconButton}
             >
               <MaterialIcons name="delete-outline" size={20} color={colors.muted} />
@@ -193,6 +353,8 @@ export function PostCard({
           ) : null}
         </View>
       </View>
+      <NetworkConfirm visible={deleteCommentTarget !== null} title="Yorum silinsin mi?" body="Yalnızca kendi yorumunu silebilirsin. Bu işlem geri alınamaz." confirmLabel="Yorumu sil" danger onCancel={() => setDeleteCommentTarget(null)} onConfirm={() => void removeComment()} />
+      <NetworkConfirm visible={deletePostPrompt} title="Gönderi silinsin mi?" body="Kendi gönderin ve ekli medyası silinecek. Bu işlem geri alınamaz." confirmLabel="Gönderiyi sil" danger onCancel={() => setDeletePostPrompt(false)} onConfirm={() => void removeOwnPost()} />
     </View>
   );
 }

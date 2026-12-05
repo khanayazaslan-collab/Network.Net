@@ -1,5 +1,5 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { AuthShell } from "@/components/network/AuthShell";
 import {
@@ -17,6 +17,7 @@ import {
 import { useNetworkTheme } from "@/lib/network-theme";
 import { useIncomingNetworkToken } from "@/lib/network-links";
 import { useNetworkAuth } from "@/lib/network-auth";
+import { CaptchaChallenge } from "@/components/network/CaptchaChallenge";
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -38,19 +39,23 @@ export default function RegisterScreen() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const onCaptchaToken = useCallback((token: string) => setCaptchaToken(token), []);
+  const captchaConfigured = Boolean(process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY?.trim());
   useIncomingNetworkToken((incoming) => setInviteToken(incoming));
   const submit = async () => {
     setError(null);
     setSuccess(null);
-    if (!inviteToken.trim() || !email.trim() || !displayName.trim())
-      return setError("Davet kodu, e-posta ve görünen ad gerekli.");
+    if (!email.trim() || !displayName.trim())
+      return setError("E-posta ve görünen ad gerekli.");
     if (password.length < 12 || password.length > 256)
       return setError("Parola 12–256 karakter olmalı.");
     if (password !== confirm) return setError("Parola tekrarı eşleşmiyor.");
     setLoading(true);
     try {
       const result = await register({
-        inviteToken: inviteToken.trim(),
+        ...(inviteToken.trim() ? { inviteToken: inviteToken.trim() } : {}),
+        ...(captchaToken ? { captchaToken } : {}),
         email: email.trim().toLowerCase(),
         displayName: displayName.trim(),
         password,
@@ -67,19 +72,22 @@ export default function RegisterScreen() {
   };
   return (
     <AuthShell
-      title="Davet kodunu kullan."
-      subtitle="Kayıt kapalıdır; yalnızca yönetici davetiyle ve e-posta doğrulamasıyla ilerler."
+      title="Hesabını oluştur."
+      subtitle="Ücretsiz hesap aç, parolanı belirle ve e-posta adresini doğrulayarak NETWORK'e katıl."
     >
       <NetworkStatusCard />
+      {status?.captchaRequired && !status.captchaReady ? (
+        <NetworkInlineMessage message="Güvenli kayıt için CAPTCHA yapılandırması gerekiyor. Site yöneticisine başvur." />
+      ) : null}
       <NetworkInlineMessage message={error} />
       <NetworkInlineMessage message={success} kind="success" />
       <NetworkField
-        label="Davet kodu veya tam davet bağlantısı"
+        label="Davet kodu (isteğe bağlı)"
         value={inviteToken}
         onChangeText={(value) =>
           setInviteToken(parseNetworkToken(value) ?? value)
         }
-        placeholder="Davet bağlantısını yapıştır"
+        placeholder="Varsa davet bağlantısını yapıştır"
         autoCapitalize="none"
       />
       <NetworkField
@@ -119,11 +127,12 @@ export default function RegisterScreen() {
         textContentType="newPassword"
         autoComplete="new-password"
       />
+      <CaptchaChallenge onToken={onCaptchaToken} />
       <NetworkButton
         label="Kayıt ol"
         onPress={submit}
         loading={loading}
-        disabled={status?.mailReady === false}
+        disabled={status?.mailReady === false || (status?.captchaRequired === true && !status.captchaReady) || (captchaConfigured && !captchaToken)}
       />
       <View style={{ alignItems: "center", marginTop: 10 }}>
         <Link href="/auth/verify" asChild>
@@ -146,9 +155,14 @@ export default function RegisterScreen() {
       </View>
       {success ? (
         <NetworkButton
-          label="Giriş sayfasına dön"
+          label="E-posta doğrulama kodunu gir"
           kind="secondary"
-          onPress={() => router.replace("/auth/login")}
+          onPress={() =>
+            router.push({
+              pathname: "/auth/verify",
+              params: { email: email.trim().toLowerCase() },
+            })
+          }
           style={{ marginTop: 8 }}
         />
       ) : null}

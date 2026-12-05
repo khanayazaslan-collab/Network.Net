@@ -4,6 +4,7 @@ import { Image, Platform, Pressable, Text, View } from "react-native";
 import { createElement } from "react";
 import { useRouter } from "expo-router";
 import type { Visibility } from "@shared/network";
+import { NETWORK_CATEGORIES, type NetworkCategorySlug } from "@shared/network";
 import {
   NetworkButton,
   NetworkCard,
@@ -47,6 +48,7 @@ export default function ComposeScreen() {
   const { colors } = useNetworkTheme();
   const [body, setBody] = useState("");
   const [visibility, setVisibility] = useState<Visibility>("public");
+  const [categories, setCategories] = useState<NetworkCategorySlug[]>(["general"]);
   const [asset, setAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [webFile, setWebFile] = useState<File | null>(null);
   const [webPreview, setWebPreview] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export default function ComposeScreen() {
         mediaId = (await uploadMedia(encoded.data, encoded.mimeType, "post"))
           .mediaId;
       }
-      await createPost(body.trim(), visibility, mediaId);
+      await createPost(body.trim(), visibility, mediaId, categories);
       setBody("");
       clearMedia();
       setNotice("Gönderin paylaşıldı.");
@@ -143,8 +145,8 @@ export default function ComposeScreen() {
         }}
       >
         {Platform.OS === "web"
-          ? "Görsel: JPEG, PNG, WebP, GIF (hareketli olarak paylaşılır) · en fazla 5 MiB — Video: MP4, WebM · en fazla 25 MiB. Videolardaki gömülü bilgiler (ör. konum) temizlenmez."
-          : "JPEG, PNG veya WebP · en fazla 5 MiB"}
+          ? "Görsel: JPEG, PNG, WebP, GIF (hareketli olarak paylaşılır) · en fazla 5 MB — Video: MP4, WebM · en fazla 25 MB. Videolardaki gömülü bilgiler (ör. konum) temizlenmez."
+          : "JPEG, PNG veya WebP · en fazla 5 MB"}
       </Text>
       {asset || webFile ? (
         <NetworkCard style={{ padding: 8 }}>
@@ -207,6 +209,50 @@ export default function ComposeScreen() {
       >
         Görünürlük
       </Text>
+      <Text
+        style={{
+          color: colors.text,
+          fontWeight: "800",
+          marginTop: 8,
+          marginBottom: 8,
+        }}
+      >
+        Kategoriler (en fazla 3)
+      </Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+        {NETWORK_CATEGORIES.map((category) => {
+          const selected = categories.includes(category.slug);
+          return (
+            <Pressable
+              key={category.slug}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: selected }}
+              onPress={() => {
+                setCategories((current) => {
+                  if (current.includes(category.slug)) {
+                    return current.length > 1
+                      ? current.filter((slug) => slug !== category.slug)
+                      : current;
+                  }
+                  return current.length < 3 ? [...current, category.slug] : current;
+                });
+              }}
+              style={{
+                borderWidth: 1,
+                borderColor: selected ? colors.accent : colors.border,
+                backgroundColor: selected ? colors.accentSoft : colors.surface,
+                borderRadius: 18,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+              }}
+            >
+              <Text style={{ color: selected ? colors.accent : colors.text, fontWeight: "700" }}>
+                {category.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       {visibilityOptions.map((option) => (
         <Pressable
           key={option.value}

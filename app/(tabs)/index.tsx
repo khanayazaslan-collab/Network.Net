@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import type { NetworkPost } from "@shared/network";
+import { NETWORK_CATEGORIES } from "@shared/network";
 import { PostCard } from "@/components/network/PostCard";
 import { FeedComposerBar } from "@/components/network/FeedComposerBar";
 import { useWebShell } from "@/components/network/WebShell";
@@ -29,6 +30,8 @@ import {
   apiErrorMessage,
   deletePost,
   feed,
+  getFeedPreferences,
+  saveFeedPreferences,
   toggleLike,
 } from "@/lib/network-api";
 import { useNetworkAuth } from "@/lib/network-auth";
@@ -47,22 +50,56 @@ export default function FeedScreen() {
   const [editTarget, setEditTarget] = useState<NetworkPost | null>(null);
   const [reportTarget, setReportTarget] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const load = useCallback(async (pull = false) => {
+  const [feedMode, setFeedMode] = useState<"recommended" | "chronological">("recommended");
+  const [feedCursor, setFeedCursor] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [showFeedControls, setShowFeedControls] = useState(false);
+  const [categoryPreferences, setCategoryPreferences] = useState<Array<{ slug: string; preference: "more" | "less"; expiresAt: string }>>([]);
+  const load = useCallback(async (pull = false, selectedMode = feedMode, before?: number) => {
     if (pull) setRefreshing(true);
-    else setLoading(true);
+    else if (!before) setLoading(true);
+    if (before) setLoadingMore(true);
     setError(null);
     try {
-      setPosts((await feed()).posts);
+      const result = await feed({ mode: selectedMode, before });
+      setPosts((current) => before ? [...current, ...result.posts.filter((post) => !current.some((item) => item.id === post.id))] : result.posts);
+      setFeedCursor(result.nextCursor);
     } catch (cause) {
       setError(apiErrorMessage(cause, "Akış yüklenemedi."));
     } finally {
-      setLoading(false);
+      if (!before) setLoading(false);
+      setLoadingMore(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [feedMode]);
   useEffect(() => {
-    load().catch(() => undefined);
+    let active = true;
+    void getFeedPreferences().then((preferences) => {
+      if (!active) return;
+      setFeedMode(preferences.mode);
+      setCategoryPreferences(preferences.categories);
+      void load(false, preferences.mode);
+    }).catch(() => { if (active) void load(); });
+    return () => { active = false; };
   }, [load]);
+  const updateMode = async (mode: "recommended" | "chronological") => {
+    try {
+      await saveFeedPreferences({ mode });
+      setFeedMode(mode);
+      setFeedCursor(null);
+      await load(true, mode);
+    } catch (cause) { setError(apiErrorMessage(cause, "Akış tercihi kaydedilemedi.")); }
+  };
+  const cycleCategoryPreference = async (slug: string) => {
+    const current = categoryPreferences.find((item) => item.slug === slug)?.preference;
+    const next = current === undefined ? "more" : current === "more" ? "less" : null;
+    try {
+      await saveFeedPreferences({ categories: [{ slug, preference: next, days: 3 }] });
+      const result = await getFeedPreferences();
+      setCategoryPreferences(result.categories);
+      setNotice(next ? `${NETWORK_CATEGORIES.find((category) => category.slug === slug)?.label ?? slug}: ${next === "more" ? "daha çok" : "daha az"} · 3 gün` : "Konu tercihi temizlendi.");
+    } catch (cause) { setError(apiErrorMessage(cause, "Konu tercihi kaydedilemedi.")); }
+  };
   const like = async (post: NetworkPost) => {
     try {
       const result = await toggleLike(post.id);
@@ -73,8 +110,10 @@ export default function FeedScreen() {
             : item,
         ),
       );
+      return true;
     } catch (cause) {
       setError(apiErrorMessage(cause, "Beğeni güncellenemedi."));
+      return false;
     }
   };
   const remove = async () => {
@@ -127,6 +166,18 @@ export default function FeedScreen() {
             </Pressable>
           }
         />
+        <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+          {(["recommended", "chronological"] as const).map((mode) => <Pressable key={mode} accessibilityRole="radio" accessibilityState={{ selected: feedMode === mode }} onPress={() => { if (feedMode !== mode) void updateMode(mode); }} style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 14, borderRadius: 20, backgroundColor: feedMode === mode ? colors.accentSoft : colors.surface }}><Text style={{ color: feedMode === mode ? colors.accent : colors.text, fontWeight: "800" }}>{mode === "recommended" ? "Önerilen" : "Sırayla"}</Text></Pressable>)}
+          <Pressable accessibilityRole="button" onPress={() => setShowFeedControls((value) => !value)} style={{ marginLeft: "auto", minHeight: 40, justifyContent: "center", paddingHorizontal: 10 }}><Text style={{ color: colors.accent, fontWeight: "800" }}>{showFeedControls ? "Kapat" : "Akışımı ayarla"}</Text></Pressable>
+        </View>
+        {showFeedControls ? <View style={{ padding: 12, marginBottom: 10, borderRadius: 14, backgroundColor: colors.surface }}>
+          <Text style={{ color: colors.muted, marginBottom: 8 }}>Bir konuya dokun: daha çok → daha az → sıfırla. Tercih 3 gün sonra biter.</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>{NETWORK_CATEGORIES.map((category) => {
+            const preference = categoryPreferences.find((item) => item.slug === category.slug)?.preference;
+            const label = preference === "more" ? `+ ${category.label}` : preference === "less" ? `− ${category.label}` : category.label;
+            return <Pressable key={category.slug} accessibilityRole="button" onPress={() => void cycleCategoryPreference(category.slug)} style={{ minHeight: 36, justifyContent: "center", paddingHorizontal: 10, borderRadius: 18, backgroundColor: preference ? colors.accentSoft : colors.background }}><Text style={{ color: preference ? colors.accent : colors.text }}>{label}</Text></Pressable>;
+          })}</View>
+        </View> : null}
         <DesignBlocks page="feed" slot="top" />
         <DesignPageBody page="feed">
           {shell ? <FeedComposerBar /> : null}
@@ -139,12 +190,12 @@ export default function FeedScreen() {
             </View>
           ) : posts.length === 0 ? (
             <NetworkEmpty
-              title="Henüz bir gönderi yok."
-              body="Davetli topluluğun ilk notunu paylaşabilirsin. Burada sahte kullanıcı veya örnek akış gösterilmiyor."
+              title="Takip akışında henüz gönderi yok."
+              body="Takip ettiğin üyeler paylaşım yaptığında bu akışta görünür. Keşfet bölümünden üyeleri bulup takip edebilirsin."
               action={
                 <NetworkButton
-                  label="İlk paylaşımı yaz"
-                  onPress={() => router.push("/(tabs)/compose")}
+                  label="Üyeleri keşfet"
+                  onPress={() => router.push("/(tabs)/discover")}
                   style={{ marginTop: 18 }}
                 />
               }
@@ -169,6 +220,7 @@ export default function FeedScreen() {
               );
             })
           )}
+          {feedMode === "chronological" && feedCursor ? <NetworkButton label="Daha eski gönderileri yükle" kind="secondary" onPress={() => void load(false, feedMode, feedCursor)} loading={loadingMore} style={{ marginVertical: 12 }} /> : null}
         </DesignPageBody>
         <DesignBlocks page="feed" slot="bottom" />
       </ScrollView>
