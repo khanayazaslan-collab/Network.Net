@@ -1134,6 +1134,7 @@ export function registerNetworkRoutes(app: Express): void {
   router.get(
     "/status",
     asyncRoute(async (_req, res) => {
+      let databaseReady = false;
       let initialized = false;
       const db = getNetworkDb();
       if (db) {
@@ -1148,12 +1149,14 @@ export function registerNetworkRoutes(app: Express): void {
               ),
             )
             .limit(1);
+          databaseReady = true;
           initialized = admins.length > 0;
         } catch {
-          initialized = false;
+          databaseReady = false;
         }
       }
       res.json({
+        databaseReady,
         initialized,
         mailReady: isMailReady(),
         captchaRequired: process.env.NODE_ENV === "production",
@@ -3853,6 +3856,15 @@ export function registerNetworkRoutes(app: Express): void {
       res.status(error.status).json({ error: error.code });
       return;
     }
+    const code =
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      typeof error.code === "string" &&
+      /^[A-Z0-9_]{1,64}$/.test(error.code)
+        ? error.code
+        : "unknown";
+    console.error("[network] request failed", { code });
     res.status(500).json({ error: "internal_error" });
   });
 

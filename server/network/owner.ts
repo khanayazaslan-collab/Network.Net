@@ -69,9 +69,22 @@ export async function seedProtectedOwner(): Promise<void> {
         .set({ adminId: ownerId, initializedAt: new Date() })
         .where(eq(networkBootstrap.id, 1));
     });
-  } catch {
+  } catch (error: unknown) {
     // Do not expose database details or the protected password. A later restart
     // can retry after schema/configuration repair.
-    console.error("[network] protected owner seed failed");
+    let code = "unknown";
+    if (error instanceof Error && error.message === "owner_seed_failed") {
+      code = error.message;
+    } else if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      typeof error.code === "string"
+    ) {
+      code = error.code;
+    }
+    console.error("[network] protected owner seed failed", {
+      code,
+    });
   }
 }

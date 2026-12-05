@@ -11,6 +11,12 @@ describe("network frontend error states", () => {
     expect(apiErrorMessage(error)).toBe("Davet geçersiz veya süresi dolmuş.");
   });
 
+  it("shows a clear localized message for an unexpected server error", () => {
+    expect(apiErrorMessage(new NetworkApiError("internal_error", 500))).toBe(
+      "Sunucuda beklenmeyen bir sorun oluştu. Lütfen biraz sonra tekrar dene.",
+    );
+  });
+
   it("requires a meaningful password length in the client", () => {
     const password = "too-short";
     expect(password.length).toBeLessThan(12);

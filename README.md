@@ -4,7 +4,9 @@ Android için Expo Router / React Native / TypeScript uygulaması ve bağımsız
 
 ## Çalıştırma
 
-Web/API Docker üzerinden `http://localhost:3000` adresinde, mobil Metro ise `8081` portunda çalışır. Windows'ta web için `localhost.cmd`, mobil Expo Go için `mobile_windows.cmd` kullanılır. `npm run dev` yalnızca mobil Metro'yu başlatır; `npm run mobile:android` ve `npm run mobile:ios` emülatör/simülatör içindir. `pnpm build` backend bundle'ına ek olarak Expo web frontend'ini `web-dist` içine export eder. Web istemcisi aynı sunucudaki göreli `/api/network` API'sini kullanır; mobil geliştirme cihazı Metro adresinden bilgisayarın API adresini bulur. Ayrıntılar `WEB_MOBIL_GELISTIRME.md` içindedir.
+Web/API Docker üzerinden `http://localhost:3000` adresinde, mobil Metro ise `8081` portunda çalışır. Windows'ta web için `localhost.cmd`, mobil Expo Go için `mobile_windows.cmd` kullanılır. `npm run dev` yalnızca mobil Metro'yu başlatır; `npm run mobile:android` ve `npm run mobile:ios` emülatör/simülatör içindir. `pnpm build` backend bundle'ına ek olarak Expo web frontend'ini `web-dist` içine export eder. Docker konteyneri HTTP sunucusunu başlatmadan önce bekleyen MySQL migration'larını uygular; `DATABASE_URL` erişilemezse uygulama yarım yapılandırmayla istek almaya başlamaz. Web istemcisi aynı sunucudaki göreli `/api/network` API'sini kullanır; mobil geliştirme cihazı Metro adresinden bilgisayarın API adresini bulur. Ayrıntılar `WEB_MOBIL_GELISTIRME.md` içindedir.
+
+Render dağıtımında veritabanı şemasını ve gerekli ortam değişkenlerini hazırlamak için [`SUNUCU_KURULUM_RENDER.md`](SUNUCU_KURULUM_RENDER.md) içindeki adımları izleyin.
 
 ## API ve hesaplar
 
