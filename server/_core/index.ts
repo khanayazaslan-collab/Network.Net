@@ -56,7 +56,7 @@ async function startServer() {
 
   registerStorageProxy(app);
   registerOAuthRoutes(app);
-  registerNetworkRoutes(app);
+  registerNetworkRoutes(app, server);
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, timestamp: Date.now() });

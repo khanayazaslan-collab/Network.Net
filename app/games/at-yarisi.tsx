@@ -1,51 +1,118 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View, useWindowDimensions } from "react-native";
-import { NetworkButton, NetworkCard, NetworkHeader, NetworkScreen } from "@/components/network/NetworkUI";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Platform,
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import {
+  NetworkButton,
+  NetworkCard,
+  NetworkHeader,
+  NetworkInlineMessage,
+  NetworkScreen,
+} from "@/components/network/NetworkUI";
+import {
+  getGameLeaderboard,
+  submitNetworkGameScore,
+  type NetworkGameLeaderboardEntry,
+} from "@/lib/network-api";
+import { useNetworkAuth } from "@/lib/network-auth";
 import { useNetworkTheme } from "@/lib/network-theme";
 import { safeBack } from "@/lib/safe-back";
 
 type Stage = "ready" | "countdown" | "racing" | "finished";
-type Racer = { id: string; name: string; color: string; mane: string; rider: string };
+type TrackItem = {
+  id: number;
+  lane: number;
+  progress: number;
+  kind: "barrier" | "energy";
+};
+type FinishReason = "crash" | "finish";
 
-const RACERS: Racer[] = [
-  { id: "player", name: "Kıvılcım", color: "#A85A34", mane: "#F2B84B", rider: "#5F69D8" },
-  { id: "wind", name: "Yel", color: "#454D68", mane: "#DCE4F4", rider: "#25A795" },
-  { id: "north", name: "Poyraz", color: "#7A435C", mane: "#E18AA3", rider: "#DA8B30" },
+const BEST_SCORE_KEY = "network.games.network-race.best";
+const FINISH_DISTANCE = 1_500;
+const LANE_COUNT = 3;
+const RACERS = [
+  { name: "Yel", pace: 29, color: "#3A9A90" },
+  { name: "Poyraz", pace: 27, color: "#E6A53D" },
 ];
-const SPRITE = ["...MM..", "..MMMM.", ".RRRMM.", "BBBBBBM", "B.B.B..", "..B.B.."];
-
-function PixelHorse({ racer }: { racer: Racer }) {
-  const palette: Record<string, string> = { B: racer.color, M: racer.mane, R: racer.rider };
-  return <View accessibilityLabel={`${racer.name} piksel atı`} style={{ width: 42, height: 36, justifyContent: "center" }}>
-    {SPRITE.map((row, y) => <View key={`${racer.id}-${y}`} style={{ height: 6, flexDirection: "row" }}>
-      {row.split("").map((pixel, x) => <View key={`${racer.id}-${y}-${x}`} style={{ width: 6, height: 6, backgroundColor: palette[pixel] ?? "transparent" }} />)}
-    </View>)}
-  </View>;
-}
-
-function finishTimeLabel(ms: number) {
-  return `${(ms / 1000).toFixed(1).replace(".", ",")} sn`;
-}
 
 export default function AtYarisiScreen() {
   const router = useRouter();
-  const { colors } = useNetworkTheme();
+  const { clubId } = useLocalSearchParams<{ clubId?: string }>();
+  const { colors, scheme } = useNetworkTheme();
+  const { user } = useNetworkAuth();
   const { width } = useWindowDimensions();
   const compact = width < 430;
+  const trackHeight = Math.max(300, Math.min(480, width * 0.94));
+  const trackBackground =
+    scheme === "dark" ? colors.background : colors.navy;
   const [stage, setStage] = useState<Stage>("ready");
   const [countdown, setCountdown] = useState(3);
-  const [progress, setProgress] = useState([0, 0, 0]);
+  const [lane, setLane] = useState(1);
+  const [items, setItems] = useState<TrackItem[]>([]);
   const [stamina, setStamina] = useState(100);
-  const [deparing, setDeparing] = useState(false);
-  const [place, setPlace] = useState(0);
-  const [finishMs, setFinishMs] = useState(0);
-  const [bestMs, setBestMs] = useState<number | null>(null);
-  const distanceRef = useRef([0, 0, 0]);
+  const [boosting, setBoosting] = useState(false);
+  const [distance, setDistance] = useState(0);
+  const [score, setScore] = useState(0);
+  const [bestScore, setBestScore] = useState(0);
+  const [place, setPlace] = useState<number | null>(null);
+  const [finishReason, setFinishReason] = useState<FinishReason>("finish");
+  const [leaders, setLeaders] = useState<NetworkGameLeaderboardEntry[]>([]);
+  const [message, setMessage] = useState("");
+  const [scoreMessage, setScoreMessage] = useState("");
+  const laneRef = useRef(1);
+  const itemsRef = useRef<TrackItem[]>([]);
   const staminaRef = useRef(100);
-  const deparingRef = useRef(false);
+  const boostingRef = useRef(false);
+  const distanceRef = useRef(0);
+  const scoreRef = useRef(0);
+  const bestScoreRef = useRef(0);
+  const ticksRef = useRef(0);
+  const nextItemIdRef = useRef(0);
+  const opponentDistancesRef = useRef([0, 0]);
   const startedAtRef = useRef(0);
+  const savedRef = useRef(false);
+  const finishedRef = useRef(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const leadersLoadRef = useRef<() => Promise<void>>(async () => undefined);
+
+  const loadLeaders = useCallback(async () => {
+    if (!user) {
+      setLeaders([]);
+      return;
+    }
+    try {
+      setLeaders((await getGameLeaderboard("network-race", 10)).leaderboard);
+    } catch {
+      setMessage("Global yarış sıralaması şu anda yüklenemedi.");
+    }
+  }, [user]);
+  leadersLoadRef.current = loadLeaders;
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(BEST_SCORE_KEY)
+      .then((value) => {
+        const saved = Number(value);
+        if (active && Number.isFinite(saved) && saved > 0) {
+          bestScoreRef.current = saved;
+          setBestScore(saved);
+        }
+      })
+      .catch(() => {
+        if (active) setMessage("Kişisel rekor cihazına kaydedilemedi.");
+      });
+    void loadLeaders();
+    return () => {
+      active = false;
+    };
+  }, [loadLeaders]);
 
   useEffect(() => {
     if (stage !== "countdown") return;
@@ -54,94 +121,835 @@ export default function AtYarisiScreen() {
         startedAtRef.current = Date.now();
         setCountdown(0);
         setStage("racing");
-      } else setCountdown((value) => value - 1);
+      } else {
+        setCountdown((value) => value - 1);
+      }
     }, 850);
     return () => clearTimeout(timer);
   }, [countdown, stage]);
 
+  const finishRace = useCallback(
+    (reason: FinishReason) => {
+      if (stage !== "racing" || finishedRef.current) return;
+      finishedRef.current = true;
+      const finalDistance = distanceRef.current;
+      const playerPlace =
+        1 +
+        opponentDistancesRef.current.filter(
+          (opponent) => opponent > finalDistance,
+        ).length;
+      const finalScore = Math.floor(scoreRef.current / 10) * 10;
+      const durationSeconds = Math.max(
+        5,
+        Math.floor((Date.now() - startedAtRef.current) / 1000),
+      );
+      setStage("finished");
+      setFinishReason(reason);
+      setPlace(playerPlace);
+      setScore(finalScore);
+      setBoosting(false);
+      boostingRef.current = false;
+      setScoreMessage("");
+
+      if (finalScore > bestScoreRef.current) {
+        bestScoreRef.current = finalScore;
+        setBestScore(finalScore);
+        AsyncStorage.setItem(BEST_SCORE_KEY, String(finalScore)).catch(() => {
+          setMessage(
+            "Yeni rekor oynanırken görünüyor ama cihaza kaydedilemedi.",
+          );
+        });
+      }
+      if (user && finalScore >= 10 && !savedRef.current) {
+        savedRef.current = true;
+        void submitNetworkGameScore("network-race", finalScore, durationSeconds)
+          .then(async () => {
+            setScoreMessage("Puanın global yarış tablosuna kaydedildi.");
+            await leadersLoadRef.current();
+          })
+          .catch(() =>
+            setScoreMessage("Yarış bitti ancak global puan kaydedilemedi."),
+          );
+      } else if (!user) {
+        setScoreMessage(
+          "Global puan için giriş yap. Kişisel rekorun cihazında kalır.",
+        );
+      }
+    },
+    [stage, user],
+  );
+
   useEffect(() => {
     if (stage !== "racing") return;
     const timer = setInterval(() => {
-      const next = [...distanceRef.current];
-      const burst = deparingRef.current && staminaRef.current > 0;
-      staminaRef.current = Math.max(0, Math.min(100, staminaRef.current + (burst ? -3.8 : 2.1)));
-      next[0] += 0.68 + Math.random() * 0.13 + (burst ? 0.42 : 0);
-      next[1] += 0.72 + Math.random() * 0.27;
-      next[2] += 0.7 + Math.random() * 0.3;
-      distanceRef.current = next;
-      setProgress(next);
-      setStamina(staminaRef.current);
-      if (next.some((distance) => distance >= 100)) {
-        const result = next.map((distance, index) => ({ index, distance })).sort((a, b) => b.distance - a.distance);
-        const playerPlace = result.findIndex((entry) => entry.index === 0) + 1;
-        const elapsed = Date.now() - startedAtRef.current;
-        setPlace(playerPlace);
-        setFinishMs(elapsed);
-        setBestMs((current) => current === null || elapsed < current ? elapsed : current);
-        setStage("finished");
-        deparingRef.current = false;
-        setDeparing(false);
+      ticksRef.current++;
+      const boosted = boostingRef.current && staminaRef.current > 0;
+      staminaRef.current = Math.min(
+        100,
+        Math.max(0, staminaRef.current + (boosted ? -2.5 : 1.15)),
+      );
+      const nextDistance = distanceRef.current + (boosted ? 3.8 : 2.8);
+      distanceRef.current = nextDistance;
+
+      const nextItems = itemsRef.current
+        .map((item) => ({
+          ...item,
+          progress: item.progress + (boosted ? 0.075 : 0.06),
+        }))
+        .filter((item) => item.progress < 0.92);
+      const passedItems = nextItems.filter(
+        (item) => item.progress >= 0.76 && item.progress < 0.84,
+      );
+      const collided = passedItems.some(
+        (item) => item.lane === laneRef.current && item.kind === "barrier",
+      );
+      const collected = passedItems.filter(
+        (item) => item.lane === laneRef.current && item.kind === "energy",
+      );
+      const passedIds = new Set(passedItems.map((item) => item.id));
+      itemsRef.current = nextItems.filter((item) => !passedIds.has(item.id));
+
+      if (ticksRef.current % 10 === 0) scoreRef.current += 10;
+      scoreRef.current += collected.length * 10;
+      const opponents = [...opponentDistancesRef.current];
+      opponents[0] += RACERS[0].pace / 10;
+      opponents[1] += RACERS[1].pace / 10;
+      opponentDistancesRef.current = opponents;
+
+      if (ticksRef.current % 6 === 0) {
+        const spawnLane = Math.floor(Math.random() * LANE_COUNT);
+        const kind = Math.random() < 0.22 ? "energy" : "barrier";
+        nextItems.push({
+          id: nextItemIdRef.current++,
+          lane: spawnLane,
+          progress: 0,
+          kind,
+        });
+        itemsRef.current = nextItems;
       }
-    }, 120);
+
+      setItems(itemsRef.current);
+      setDistance(nextDistance);
+      setStamina(staminaRef.current);
+      setScore(scoreRef.current);
+      if (collided) {
+        finishRace("crash");
+      } else if (nextDistance >= FINISH_DISTANCE) {
+        finishRace("finish");
+      }
+    }, 100);
     return () => clearInterval(timer);
-  }, [stage]);
+  }, [finishRace, stage]);
 
   const startRace = () => {
-    distanceRef.current = [0, 0, 0];
+    laneRef.current = 1;
+    finishedRef.current = false;
+    itemsRef.current = [];
     staminaRef.current = 100;
-    deparingRef.current = false;
-    setProgress([0, 0, 0]);
+    boostingRef.current = false;
+    distanceRef.current = 0;
+    scoreRef.current = 0;
+    ticksRef.current = 0;
+    nextItemIdRef.current = 0;
+    opponentDistancesRef.current = [0, 0];
+    savedRef.current = false;
+    setLane(1);
+    setItems([]);
     setStamina(100);
-    setDeparing(false);
-    setPlace(0);
-    setFinishMs(0);
+    setBoosting(false);
+    setDistance(0);
+    setScore(0);
+    setPlace(null);
+    setFinishReason("finish");
     setCountdown(3);
+    setScoreMessage("");
+    setMessage("");
     setStage("countdown");
   };
 
-  const winner = place === 1 ? "Harika sürdün, kupayı Kıvılcım aldı!" : `Kıvılcım yarışı ${place}. sırada bitirdi.`;
+  const moveLane = useCallback(
+    (direction: -1 | 1) => {
+      if (stage !== "racing") return;
+      const nextLane = Math.max(
+        0,
+        Math.min(LANE_COUNT - 1, laneRef.current + direction),
+      );
+      laneRef.current = nextLane;
+      setLane(nextLane);
+    },
+    [stage],
+  );
 
-  return <NetworkScreen scroll contentStyle={{ alignItems: "center" }}>
-    <View style={{ width: "100%", maxWidth: 760 }}>
-      <NetworkHeader title="Piksel Derby" subtitle="Kıvılcım’ın son düzlükteki yarışı" onBack={() => safeBack(router)} />
-      <NetworkCard style={{ padding: compact ? 14 : 20 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 }}>
-          <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center" }}><MaterialIcons name="emoji-events" size={28} color={colors.accent} /></View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.text, fontSize: 20, fontWeight: "900" }}>Son Düzlük</Text>
-            <Text style={{ color: colors.muted, marginTop: 3 }}>Deparını doğru zamanda kullan, finişe önce ulaş.</Text>
+  const toggleBoost = (active: boolean) => {
+    boostingRef.current = active && staminaRef.current > 0;
+    setBoosting(boostingRef.current);
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (stage !== "racing") return;
+      if (event.key === "ArrowLeft" || event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        moveLane(-1);
+      } else if (
+        event.key === "ArrowRight" ||
+        event.key.toLowerCase() === "d"
+      ) {
+        event.preventDefault();
+        moveLane(1);
+      } else if (event.code === "Space") {
+        event.preventDefault();
+        toggleBoost(true);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") toggleBoost(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keyup", onKeyUp);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keyup", onKeyUp);
+    };
+  }, [moveLane, stage]);
+
+  const finishLabel =
+    finishReason === "crash"
+      ? "Engelle çarptın"
+      : place === 1
+        ? "Birincilik! Kıvılcım finişi aldı."
+        : `Yarışı ${place}. sırada bitirdin.`;
+  const progressPercent = Math.min(
+    100,
+    Math.round((distance / FINISH_DISTANCE) * 100),
+  );
+  const opponentProgress = (index: number) =>
+    Math.min(
+      100,
+      Math.round((opponentDistancesRef.current[index] / FINISH_DISTANCE) * 100),
+    );
+
+  return (
+    <NetworkScreen scroll contentStyle={{ alignItems: "center" }}>
+      <View style={{ width: "100%", maxWidth: 760 }}>
+        <NetworkHeader
+          title="Network Sprint"
+          subtitle={
+            clubId
+              ? "Ağ pistinde kişisel yarış"
+              : "Şerit değiştir, enerji topla, finişe yetiş"
+          }
+          onBack={() => safeBack(router)}
+        />
+        <NetworkInlineMessage message={message} />
+
+        <NetworkCard style={{ padding: compact ? 14 : 20 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              marginBottom: 15,
+            }}
+          >
+            <View
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 16,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.accentSoft,
+              }}
+            >
+              <MaterialIcons
+                name="electric-bolt"
+                size={27}
+                color={colors.accent}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{ color: colors.text, fontSize: 21, fontWeight: "900" }}
+              >
+                Ağ Hattı 01
+              </Text>
+              <Text style={{ color: colors.muted, marginTop: 3 }}>
+                Engelleri aş · kristal topla · deparını koru
+              </Text>
+            </View>
           </View>
-        </View>
 
-        <View accessibilityLabel="Piksel Derby yarış pisti" style={{ padding: 10, borderRadius: 16, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, gap: 8 }}>
-          {RACERS.map((racer, index) => <View key={racer.id} style={{ minHeight: 64, justifyContent: "center", paddingHorizontal: 8, borderRadius: 10, backgroundColor: colors.surface, overflow: "hidden" }}>
-            <View style={{ position: "absolute", left: 8, right: 8, top: 12, height: 40, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border, opacity: 0.72 }} />
-            <View style={{ position: "absolute", right: 12, top: 0, bottom: 0, width: 8, flexDirection: "row", flexWrap: "wrap", backgroundColor: colors.accentSoft, opacity: 0.9 }} accessibilityLabel="Finiş çizgisi" />
-            <View style={{ position: "absolute", left: `${Math.min(82, progress[index] * 0.82)}%`, top: 7, zIndex: 1 }}><PixelHorse racer={racer} /></View>
-            <Text numberOfLines={1} style={{ position: "absolute", left: 10, bottom: 3, color: colors.muted, fontSize: 14, fontWeight: "800" }}>{racer.name}{index === 0 ? " · SEN" : ""}</Text>
-          </View>)}
-        </View>
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+            <View
+              style={{
+                flex: 1,
+                minHeight: 54,
+                justifyContent: "center",
+                paddingHorizontal: 12,
+                borderRadius: 15,
+                backgroundColor: colors.elevated,
+              }}
+            >
+              <Text
+                style={{ color: colors.muted, fontSize: 12, fontWeight: "800" }}
+              >
+                PUAN
+              </Text>
+              <Text
+                style={{ color: colors.text, fontSize: 19, fontWeight: "900" }}
+              >
+                {score}
+              </Text>
+            </View>
+            <View
+              style={{
+                flex: 1,
+                minHeight: 54,
+                justifyContent: "center",
+                paddingHorizontal: 12,
+                borderRadius: 15,
+                backgroundColor: colors.elevated,
+              }}
+            >
+              <Text
+                style={{ color: colors.muted, fontSize: 12, fontWeight: "800" }}
+              >
+                MESAFE
+              </Text>
+              <Text
+                style={{ color: colors.text, fontSize: 19, fontWeight: "900" }}
+              >
+                {Math.min(FINISH_DISTANCE, Math.floor(distance))} m
+              </Text>
+            </View>
+            <View
+              style={{
+                flex: 1,
+                minHeight: 54,
+                justifyContent: "center",
+                paddingHorizontal: 12,
+                borderRadius: 15,
+                backgroundColor: colors.elevated,
+              }}
+            >
+              <Text
+                style={{ color: colors.muted, fontSize: 12, fontWeight: "800" }}
+              >
+                REKOR
+              </Text>
+              <Text
+                style={{
+                  color: colors.accent,
+                  fontSize: 19,
+                  fontWeight: "900",
+                }}
+              >
+                {bestScore}
+              </Text>
+            </View>
+          </View>
 
-        <View style={{ minHeight: 72, alignItems: "center", justifyContent: "center", marginTop: 8 }}>
-          {stage === "countdown" ? <Text accessibilityLiveRegion="polite" style={{ color: colors.accent, fontSize: 32, fontWeight: "900" }}>{countdown}</Text> : null}
-          {stage === "racing" ? <Text style={{ color: colors.text, fontWeight: "800" }}>Depar enerjisi · %{Math.round(stamina)}</Text> : null}
-          {stage === "finished" ? <><Text accessibilityLiveRegion="polite" style={{ color: colors.text, fontSize: 18, fontWeight: "900", textAlign: "center" }}>{winner}</Text><Text style={{ color: colors.muted, marginTop: 4 }}>Liderin finiş zamanı: {finishTimeLabel(finishMs)}{bestMs === finishMs ? " · Oturum rekoru!" : ""}</Text></> : null}
-          {stage === "ready" ? <Text style={{ color: colors.muted, fontSize: 16, textAlign: "center" }}>Depar düğmesini basılı tut. Enerjin doldukça yeniden kullanabilirsin.</Text> : null}
-        </View>
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+            {[...RACERS, { name: "Sen", pace: 0, color: colors.accent }].map(
+              (racer, index) => {
+                const percent =
+                  index === 2 ? progressPercent : opponentProgress(index);
+                return (
+                  <View key={racer.name} style={{ flex: 1 }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        marginBottom: 4,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: colors.muted,
+                          fontSize: 12,
+                          fontWeight: "800",
+                        }}
+                      >
+                        {racer.name}
+                      </Text>
+                      <Text
+                        style={{
+                          color: racer.color,
+                          fontSize: 12,
+                          fontWeight: "900",
+                        }}
+                      >
+                        {percent}%
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        height: 6,
+                        overflow: "hidden",
+                        borderRadius: 4,
+                        backgroundColor: colors.border,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: `${percent}%`,
+                          height: "100%",
+                          borderRadius: 4,
+                          backgroundColor: racer.color,
+                        }}
+                      />
+                    </View>
+                  </View>
+                );
+              },
+            )}
+          </View>
 
-        {stage === "racing" ? <>
-          <View accessibilityLabel={`Depar enerjisi yüzde ${Math.round(stamina)}`} style={{ width: "100%", height: 8, borderRadius: 6, backgroundColor: colors.border, overflow: "hidden", marginBottom: 12 }}><View style={{ width: `${stamina}%`, height: 8, backgroundColor: stamina < 25 ? colors.error : colors.success, borderRadius: 6 }} /></View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Depar kullan, basılı tut" disabled={stamina <= 0} onPressIn={() => { deparingRef.current = true; setDeparing(true); }} onPressOut={() => { deparingRef.current = false; setDeparing(false); }} style={({ pressed }) => ({ minHeight: 54, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: stamina <= 0 ? colors.border : deparing || pressed ? colors.accent : colors.accentSoft, opacity: stamina <= 0 ? 0.65 : 1 })}>
-            <Text style={{ color: stamina <= 0 ? colors.muted : deparing ? "white" : colors.accent, fontWeight: "900", fontSize: 17 }}>DEPAR · BASILI TUT</Text>
-          </Pressable>
-        </> : null}
-        {stage === "ready" || stage === "finished" ? <NetworkButton label={stage === "finished" ? "Tekrar yarış" : "Yarışı başlat"} icon={stage === "finished" ? "replay" : "flag"} onPress={startRace} style={{ marginTop: 8, alignSelf: "center" }} /> : null}
-      </NetworkCard>
+          <View
+            accessibilityLabel="Üç şeritli yarış pisti"
+            onTouchStart={(event) => {
+              touchStartRef.current = {
+                x: event.nativeEvent.pageX,
+                y: event.nativeEvent.pageY,
+              };
+            }}
+            onTouchEnd={(event) => {
+              const start = touchStartRef.current;
+              touchStartRef.current = null;
+              if (!start || stage !== "racing") return;
+              const dx = event.nativeEvent.pageX - start.x;
+              if (Math.abs(dx) < 24) return;
+              moveLane(dx > 0 ? 1 : -1);
+            }}
+            style={{
+              height: trackHeight,
+              overflow: "hidden",
+              flexDirection: "row",
+              borderRadius: 18,
+              backgroundColor: trackBackground,
+              borderWidth: 1,
+              borderColor: colors.border,
+              touchAction: "none" as never,
+            }}
+          >
+            {[0, 1, 2].map((trackLane) => (
+              <View
+                key={trackLane}
+                style={{
+                  position: "relative",
+                  flex: 1,
+                  borderRightWidth: trackLane < 2 ? 1 : 0,
+                  borderRightColor: "#FFFFFF24",
+                }}
+              >
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: "absolute",
+                    left: "50%",
+                    top: -10,
+                    bottom: -10,
+                    borderLeftWidth: 2,
+                    borderStyle: "dashed",
+                    borderColor: "#FFFFFF24",
+                  }}
+                />
+                {items
+                  .filter((item) => item.lane === trackLane)
+                  .map((item) => (
+                    <View
+                      key={item.id}
+                      style={{
+                        position: "absolute",
+                        left: "50%",
+                        top: `${Math.min(90, item.progress * 100)}%`,
+                        width: item.kind === "energy" ? 30 : "64%",
+                        height: item.kind === "energy" ? 30 : 28,
+                        marginLeft: item.kind === "energy" ? -15 : "-32%",
+                        borderRadius: item.kind === "energy" ? 15 : 9,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor:
+                          item.kind === "energy"
+                            ? colors.warning
+                            : colors.error,
+                        shadowColor:
+                          item.kind === "energy"
+                            ? colors.warning
+                            : colors.error,
+                        shadowOpacity: 0.45,
+                        shadowRadius: 10,
+                        elevation: 3,
+                      }}
+                    >
+                      <MaterialIcons
+                        name={item.kind === "energy" ? "bolt" : "warning"}
+                        size={18}
+                        color="#FFFFFF"
+                      />
+                    </View>
+                  ))}
+                {stage === "racing" && lane === trackLane ? (
+                  <View
+                    style={{
+                      position: "absolute",
+                      left: "50%",
+                      bottom: "13%",
+                      width: 44,
+                      height: 50,
+                      marginLeft: -22,
+                      borderRadius: 14,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: colors.accent,
+                      shadowColor: colors.accent,
+                      shadowOpacity: 0.5,
+                      shadowRadius: 14,
+                      elevation: 5,
+                    }}
+                  >
+                    <MaterialIcons
+                      name="directions-run"
+                      size={29}
+                      color="#FFFFFF"
+                    />
+                  </View>
+                ) : null}
+                {stage !== "racing" && trackLane === 1 ? (
+                  <View
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      top: "38%",
+                      alignItems: "center",
+                      paddingHorizontal: 5,
+                    }}
+                  >
+                    <MaterialIcons
+                      name={
+                        stage === "countdown"
+                          ? "timer"
+                          : stage === "finished"
+                            ? "emoji-events"
+                            : "sports-motorsports"
+                      }
+                      size={31}
+                      color={colors.accentSoft}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ))}
 
-      <NetworkCard style={{ marginTop: 14 }}>
-        <Text style={{ color: colors.text, fontSize: 17, fontWeight: "900" }}>Oyun fikri notu</Text>
-        <Text style={{ color: colors.muted, lineHeight: 22, marginTop: 6 }}>Bu ilk sürüm kısa, tek tuşla oynanan bir yarış denemesidir. Yarış puanları şimdilik yalnızca bu oturumda gösterilir; çevrim içi tabloya gönderilmez.</Text>
-      </NetworkCard>
-    </View>
-  </NetworkScreen>;
+            {stage === "countdown" ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "#0C101A99",
+                }}
+              >
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={{ color: "#FFFFFF", fontSize: 56, fontWeight: "900" }}
+                >
+                  {countdown}
+                </Text>
+              </View>
+            ) : null}
+            {stage === "finished" ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: 20,
+                  backgroundColor: "#0C101ACC",
+                }}
+              >
+                <MaterialIcons
+                  name={
+                    finishReason === "crash"
+                      ? "warning"
+                      : place === 1
+                        ? "emoji-events"
+                        : "flag"
+                  }
+                  size={43}
+                  color={
+                    finishReason === "crash"
+                      ? colors.warning
+                      : colors.accentSoft
+                  }
+                />
+                <Text
+                  style={{
+                    color: "#FFFFFF",
+                    fontSize: 20,
+                    fontWeight: "900",
+                    textAlign: "center",
+                    marginTop: 8,
+                  }}
+                >
+                  {finishLabel}
+                </Text>
+                <Text style={{ color: "#E2DDF7", marginTop: 5 }}>
+                  {score} puan · {Math.floor(distance)} m
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          {stage === "racing" ? (
+            <>
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Bir şerit sola geç"
+                  onPress={() => moveLane(-1)}
+                  disabled={lane === 0}
+                  style={{
+                    flex: 1,
+                    minHeight: 48,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    borderRadius: 15,
+                    backgroundColor: colors.elevated,
+                    opacity: lane === 0 ? 0.5 : 1,
+                  }}
+                >
+                  <MaterialIcons
+                    name="chevron-left"
+                    size={23}
+                    color={colors.text}
+                  />
+                  <Text style={{ color: colors.text, fontWeight: "900" }}>
+                    Sol şerit
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Bir şerit sağa geç"
+                  onPress={() => moveLane(1)}
+                  disabled={lane === 2}
+                  style={{
+                    flex: 1,
+                    minHeight: 48,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    borderRadius: 15,
+                    backgroundColor: colors.elevated,
+                    opacity: lane === 2 ? 0.5 : 1,
+                  }}
+                >
+                  <Text style={{ color: colors.text, fontWeight: "900" }}>
+                    Sağ şerit
+                  </Text>
+                  <MaterialIcons
+                    name="chevron-right"
+                    size={23}
+                    color={colors.text}
+                  />
+                </Pressable>
+              </View>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  marginTop: 13,
+                  marginBottom: 6,
+                }}
+              >
+                <Text style={{ color: colors.muted, fontWeight: "800" }}>
+                  Depar enerjisi
+                </Text>
+                <Text
+                  style={{
+                    color: stamina < 25 ? colors.error : colors.accent,
+                    fontWeight: "900",
+                  }}
+                >
+                  {Math.round(stamina)}%
+                </Text>
+              </View>
+              <View
+                accessibilityLabel={`Depar enerjisi yüzde ${Math.round(stamina)}`}
+                style={{
+                  height: 8,
+                  overflow: "hidden",
+                  borderRadius: 5,
+                  backgroundColor: colors.border,
+                  marginBottom: 10,
+                }}
+              >
+                <View
+                  style={{
+                    width: `${stamina}%`,
+                    height: "100%",
+                    backgroundColor:
+                      stamina < 25 ? colors.error : colors.success,
+                  }}
+                />
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Depar kullan, basılı tut"
+                disabled={stamina <= 0}
+                onPressIn={() => toggleBoost(true)}
+                onPressOut={() => toggleBoost(false)}
+                style={({ pressed }) => ({
+                  minHeight: 54,
+                  borderRadius: 17,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor:
+                    stamina <= 0
+                      ? colors.border
+                      : boosting || pressed
+                        ? colors.accent
+                        : colors.accentSoft,
+                  opacity: stamina <= 0 ? 0.65 : 1,
+                })}
+              >
+                <Text
+                  style={{
+                    color:
+                      stamina <= 0
+                        ? colors.muted
+                        : boosting
+                          ? colors.surface
+                          : colors.accent,
+                    fontWeight: "900",
+                    fontSize: 16,
+                  }}
+                >
+                  DEPAR · BASILI TUT
+                </Text>
+              </Pressable>
+            </>
+          ) : null}
+
+          {stage === "ready" || stage === "finished" ? (
+            <NetworkButton
+              label={stage === "finished" ? "Yeni yarış" : "Yarışı başlat"}
+              icon={stage === "finished" ? "replay" : "flag"}
+              onPress={startRace}
+              style={{ marginTop: 12 }}
+            />
+          ) : null}
+          <Text
+            style={{
+              color: colors.muted,
+              lineHeight: 20,
+              marginTop: 10,
+              textAlign: "center",
+            }}
+          >
+            {Platform.OS === "web"
+              ? "Şerit değiştirmek için ← / →, depar için boşluk tuşunu kullan."
+              : "Kaydırarak veya şerit düğmeleriyle yön değiştir. Deparı basılı tut."}
+          </Text>
+          {scoreMessage ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{
+                color: colors.success,
+                textAlign: "center",
+                lineHeight: 20,
+                marginTop: 8,
+              }}
+            >
+              {scoreMessage}
+            </Text>
+          ) : null}
+        </NetworkCard>
+
+        <NetworkCard style={{ marginTop: 14 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <View>
+              <Text
+                style={{ color: colors.text, fontSize: 19, fontWeight: "900" }}
+              >
+                Network Sprint sıralaması
+              </Text>
+              <Text style={{ color: colors.muted, marginTop: 3 }}>
+                Toplam puana göre · kişisel rekor {bestScore}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void loadLeaders()}
+              style={{
+                minWidth: 42,
+                minHeight: 42,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 14,
+                backgroundColor: colors.elevated,
+              }}
+            >
+              <MaterialIcons name="refresh" size={20} color={colors.accent} />
+            </Pressable>
+          </View>
+          {!user ? (
+            <Text style={{ color: colors.muted, marginTop: 12 }}>
+              Global sıralamaya girmek için giriş yap.
+            </Text>
+          ) : leaders.length ? (
+            leaders.map((entry, index) => (
+              <View
+                key={entry.accountId}
+                style={{
+                  minHeight: 46,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.border,
+                }}
+              >
+                <Text
+                  style={{ color: colors.accent, width: 28, fontWeight: "900" }}
+                >
+                  #{index + 1}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{ flex: 1, color: colors.text, fontWeight: "700" }}
+                >
+                  {entry.displayName}
+                </Text>
+                <Text style={{ color: colors.accent, fontWeight: "900" }}>
+                  {entry.totalPoints.toLocaleString("tr-TR")} puan
+                </Text>
+              </View>
+            ))
+          ) : (
+            <Text style={{ color: colors.muted, marginTop: 12 }}>
+              Henüz puan yok. İlk finiş çizgisi seni bekliyor.
+            </Text>
+          )}
+        </NetworkCard>
+      </View>
+    </NetworkScreen>
+  );
 }
