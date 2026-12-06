@@ -21,4 +21,4 @@ COPY --from=build /app/drizzle.config.ts ./drizzle.config.ts
 RUN mkdir -p /app/data/storage && chown -R node:node /app/data
 USER node
 EXPOSE 3000
-CMD ["sh", "-c", "pnpm db:migrate && exec node dist/index.js"]
+CMD ["sh", "-c", "npm run db:migrate && exec node dist/index.js"]
