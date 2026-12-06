@@ -8,7 +8,7 @@ Render web servisinde aşağıdaki ortam değişkenlerini tanımlayın:
 
 | Değişken                    | Değer                                                                                                                                                                      |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`              | MySQL bağlantı URL'si: `mysql://KULLANICI:PAROLA@HOST:3306/VERITABANI`. Sağlayıcının verdiği host ve veritabanı bilgilerini kullanın; URL'de özel karakter varsa kodlayın. |
+| `DATABASE_URL`              | MySQL bağlantı URL'si: `mysql://KULLANICI:PAROLA@HOST:3306/VERITABANI`. Sağlayıcının verdiği host ve veritabanı bilgilerini kullanın; URL'de özel karakter varsa kodlayın. TiDB Cloud için hostun sonunda `tidbcloud.com` olmalıdır. Uygulama bu host için otomatik olarak doğrulanmış TLS başlatır. |
 | `NETWORK_OWNER_PASSWORD`    | İlk `Docka` sahibi için en az 12 karakterli güçlü parola. Kaynak koda veya herkese açık yapılandırmaya koymayın.                                                           |
 | `NETWORK_EMAIL_CODE_SECRET` | E-posta kodlarını imzalamak için üretilmiş, en az 32 karakterli gizli değer. Üretildikten sonra saklayın ve değiştirmeyin.                                                 |
 

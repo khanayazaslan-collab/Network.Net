@@ -7,6 +7,17 @@ export type NetworkDb = MySql2Database<typeof schema>;
 let pool: Pool | null = null;
 let db: NetworkDb | null = null;
 
+export function getNetworkDbTlsOptions(url: string): { rejectUnauthorized: boolean } | undefined {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return hostname.endsWith(".tidbcloud.com") || hostname === "tidbcloud.com"
+      ? { rejectUnauthorized: true }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The pool is lazy so importing the REST server never requires credentials. The
  * managed MySQL URL is read at runtime and is never included in an error/log.
@@ -17,6 +28,7 @@ export function getNetworkDb(): NetworkDb | null {
   if (!db) {
     pool = createPool({
       uri: url,
+      ssl: getNetworkDbTlsOptions(url),
       connectionLimit: 10,
       waitForConnections: true,
       enableKeepAlive: true,
