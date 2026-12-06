@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isMailReady, isMediaReady } from "../server/network/config";
-import { getNetworkDbTlsOptions } from "../server/network/db";
+import { withTiDBCloudTls } from "../drizzle/mysql-url";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -22,15 +22,30 @@ describe("NETWORK backend readiness", () => {
     expect(isMediaReady()).toBe(true);
   });
 
-  it("requires verified TLS for TiDB Cloud MySQL URLs", () => {
-    expect(
-      getNetworkDbTlsOptions(
+  it("adds verified TLS to TiDB Cloud MySQL URLs", () => {
+    const url = new URL(
+      withTiDBCloudTls(
         "mysql://user:password@gateway01.eu-central-1.prod.aws.tidbcloud.com:4000/test",
       ),
-    ).toEqual({ rejectUnauthorized: true });
+    );
+    expect(JSON.parse(url.searchParams.get("ssl") ?? "null")).toEqual({
+      rejectUnauthorized: true,
+    });
   });
 
-  it("does not enable TiDB TLS options for local MySQL URLs", () => {
-    expect(getNetworkDbTlsOptions("mysql://user:password@127.0.0.1:3306/network")).toBeUndefined();
+  it("does not change TLS options for non-TiDB MySQL URLs", () => {
+    const url = withTiDBCloudTls("mysql://user:password@127.0.0.1:3306/network");
+    expect(new URL(url).searchParams.has("ssl")).toBe(false);
+  });
+
+  it("overrides an insecure TLS query option for TiDB Cloud URLs", () => {
+    const url = new URL(
+      withTiDBCloudTls(
+        "mysql://user:password@gateway01.eu-central-1.prod.aws.tidbcloud.com:4000/test?ssl=false",
+      ),
+    );
+    expect(JSON.parse(url.searchParams.get("ssl") ?? "null")).toEqual({
+      rejectUnauthorized: true,
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { drizzle, type MySql2Database } from "drizzle-orm/mysql2";
 import { createPool, type Pool } from "mysql2/promise";
 import * as schema from "../../drizzle/schema";
+import { withTiDBCloudTls } from "../../drizzle/mysql-url";
 
 export type NetworkDb = MySql2Database<typeof schema>;
 
@@ -27,8 +28,7 @@ export function getNetworkDb(): NetworkDb | null {
   if (!url) return null;
   if (!db) {
     pool = createPool({
-      uri: url,
-      ssl: getNetworkDbTlsOptions(url),
+      uri: withTiDBCloudTls(url),
       connectionLimit: 10,
       waitForConnections: true,
       enableKeepAlive: true,

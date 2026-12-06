@@ -1,4 +1,5 @@
 import { defineConfig } from "drizzle-kit";
+import { withTiDBCloudTls } from "./drizzle/mysql-url";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -10,6 +11,6 @@ export default defineConfig({
   out: "./drizzle",
   dialect: "mysql",
   dbCredentials: {
-    url: connectionString,
+    url: withTiDBCloudTls(connectionString),
   },
 });
