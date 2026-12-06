@@ -70,7 +70,7 @@ const paletteLabels: Record<keyof SitePalette, string> = {
   text: "Metin",
   muted: "İkincil metin",
   border: "Çizgi",
-  accent: "Kırmızı aksiyon",
+  accent: "Ana aksiyon",
   accentSoft: "Aksiyon arka planı",
   navy: "Lacivert iskelet",
   success: "Başarı",

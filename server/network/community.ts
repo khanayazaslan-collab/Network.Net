@@ -8,6 +8,7 @@ import {
   networkClubMembers,
   networkClubEvents,
   networkClubEventRsvps,
+  networkMedia,
   networkNotifications,
   networkClubPromptResponses,
   networkClubPrompts,
@@ -29,6 +30,7 @@ import {
 import type { NetworkPost } from "../../shared/network";
 import type { NetworkDb } from "./db";
 import { isActiveAccount } from "./permissions";
+import { MAX_EVENT_SCHEDULE_MS } from "../../lib/event-date-time";
 
 type Auth = { account: NetworkAccount; session: typeof networkSessions.$inferSelect; rawToken: string };
 type CommunityRouteDeps = {
@@ -125,17 +127,21 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     const clubId = pathId(req.params.id, fail);
     const membership = await assertClubMember(db, clubId, auth.account.id, fail);
     if (membership.role !== "owner" && membership.role !== "moderator" && auth.account.role !== "owner" && auth.account.role !== "admin") fail(403, "club_moderator_required");
-    const input = parseInput(z.object({ title: z.string().trim().min(3).max(100), description: z.string().trim().max(1000).default(""), location: z.string().trim().max(180).default(""), startsAt: z.string().datetime(), endsAt: z.string().datetime().nullable().optional() }).strict().superRefine((value, ctx) => {
+    const input = parseInput(z.object({ title: z.string().trim().min(3).max(100), description: z.string().trim().max(1000).default(""), location: z.string().trim().max(180).default(""), mediaId: z.number().int().positive().nullable().optional(), startsAt: z.string().datetime(), endsAt: z.string().datetime().nullable().optional() }).strict().superRefine((value, ctx) => {
       const starts = Date.parse(value.startsAt);
       const ends = value.endsAt ? Date.parse(value.endsAt) : null;
-      if (!Number.isFinite(starts) || starts < Date.now() - 60_000 || starts > Date.now() + 366 * 24 * 60 * 60 * 1000) ctx.addIssue({ code: "custom", message: "invalid_event_time" });
+      if (!Number.isFinite(starts) || starts < Date.now() - 60_000 || starts > Date.now() + MAX_EVENT_SCHEDULE_MS) ctx.addIssue({ code: "custom", message: "invalid_event_time" });
       if (ends !== null && (!Number.isFinite(ends) || ends <= starts)) ctx.addIssue({ code: "custom", message: "invalid_event_end" });
     }), req.body, fail);
+    if (input.mediaId) {
+      const [media] = await db.select({ id: networkMedia.id }).from(networkMedia).where(and(eq(networkMedia.id, input.mediaId), eq(networkMedia.ownerId, auth.account.id), eq(networkMedia.purpose, "post"), isNull(networkMedia.deletedAt))).limit(1);
+      if (!media) fail(400, "invalid_event_image");
+    }
     const members = await db.select({ accountId: networkClubMembers.accountId }).from(networkClubMembers).where(eq(networkClubMembers.clubId, clubId)).limit(5000);
     const notifications = members.filter((member) => member.accountId !== auth.account.id).map((member) => ({ accountId: member.accountId, actorId: auth.account.id, kind: "event" as const, entityId: clubId }));
     let eventId = 0;
     await db.transaction(async (tx) => {
-      const inserted = await tx.insert(networkClubEvents).values({ clubId, creatorId: auth.account.id, title: input.title, description: input.description, location: input.location, startsAt: new Date(input.startsAt), endsAt: input.endsAt ? new Date(input.endsAt) : null });
+      const inserted = await tx.insert(networkClubEvents).values({ clubId, creatorId: auth.account.id, title: input.title, description: input.description, location: input.location, mediaId: input.mediaId ?? null, startsAt: new Date(input.startsAt), endsAt: input.endsAt ? new Date(input.endsAt) : null });
       eventId = Number((inserted as Array<{ insertId?: number }>)[0]?.insertId ?? 0);
       if (!eventId) fail(500, "club_event_create_failed");
       for (let offset = 0; offset < notifications.length; offset += 500) await tx.insert(networkNotifications).values(notifications.slice(offset, offset + 500));
@@ -284,7 +290,7 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     await activeSharedFeed(db, feedId, auth.account.id);
     const input = parseInput(z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("poll"), title: z.string().trim().min(3).max(120), details: z.string().trim().max(1000).default(""), options: z.array(z.string().trim().min(1).max(80)).min(2).max(8) }).strict(),
-      z.object({ kind: z.literal("event"), title: z.string().trim().min(3).max(120), details: z.string().trim().max(1000).default(""), startsAt: z.string().datetime(), endsAt: z.string().datetime().nullable().optional() }).strict().superRefine((value, ctx) => { const start = Date.parse(value.startsAt); const end = value.endsAt ? Date.parse(value.endsAt) : null; if (start < Date.now() - 60_000 || start > Date.now() + 366 * 86_400_000) ctx.addIssue({ code: "custom", message: "invalid_event_time" }); if (end !== null && end <= start) ctx.addIssue({ code: "custom", message: "invalid_event_end" }); }),
+      z.object({ kind: z.literal("event"), title: z.string().trim().min(3).max(120), details: z.string().trim().max(1000).default(""), startsAt: z.string().datetime(), endsAt: z.string().datetime().nullable().optional() }).strict().superRefine((value, ctx) => { const start = Date.parse(value.startsAt); const end = value.endsAt ? Date.parse(value.endsAt) : null; if (start < Date.now() - 60_000 || start > Date.now() + MAX_EVENT_SCHEDULE_MS) ctx.addIssue({ code: "custom", message: "invalid_event_time" }); if (end !== null && end <= start) ctx.addIssue({ code: "custom", message: "invalid_event_end" }); }),
     ]), req.body, fail);
     const values = input.kind === "poll"
       ? { feedId, creatorId: auth.account.id, kind: "poll" as const, title: input.title, details: input.details, options: JSON.stringify([...new Set(input.options)]) }

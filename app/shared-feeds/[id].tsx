@@ -4,11 +4,13 @@ import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { NetworkPost } from "@shared/network";
 import { PostCard } from "@/components/network/PostCard";
 import { NetworkButton, NetworkEmpty, NetworkHeader, NetworkInlineMessage, NetworkScreen } from "@/components/network/NetworkUI";
+import { NetworkDateTimePicker } from "@/components/network/NetworkDateTimePicker";
 import { apiErrorMessage, createSharedFeedActivity, getSharedFeedActivities, getSharedFeedPosts, listSharedFeeds, respondSharedFeedActivity, toggleLike } from "@/lib/network-api";
 import type { NetworkSharedFeed } from "@shared/network";
 import type { NetworkSharedFeedActivity } from "@shared/network";
 import { useNetworkTheme } from "@/lib/network-theme";
 import { safeBack } from "@/lib/safe-back";
+import { combineLocalDateAndTime, isValidEventTime } from "@/lib/event-date-time";
 
 export default function SharedFeedDetailScreen() {
   const router = useRouter();
@@ -25,7 +27,8 @@ export default function SharedFeedDetailScreen() {
   const [activityTitle, setActivityTitle] = useState("");
   const [activityDetails, setActivityDetails] = useState("");
   const [activityOptions, setActivityOptions] = useState("");
-  const [activityStartsAt, setActivityStartsAt] = useState("");
+  const [activityDate, setActivityDate] = useState<Date | null>(null);
+  const [activityTime, setActivityTime] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (!Number.isSafeInteger(feedId) || feedId <= 0) { setError("Ortak akış adresi geçersiz."); return; }
     setError(null);
@@ -57,17 +60,28 @@ export default function SharedFeedDetailScreen() {
   };
   const submitActivity = async () => {
     if (!activityTitle.trim() || busy) return;
+    const startsAt = combineLocalDateAndTime(activityDate, activityTime);
+    if (activityKind === "event" && !startsAt) {
+      setError("Buluşma için takvimden tarih ve saat seç.");
+      return;
+    }
+    if (activityKind === "event" && !isValidEventTime(activityDate, activityTime)) {
+      setError("Buluşma tarihi gelecekte ve en fazla 366 gün içinde olmalı.");
+      return;
+    }
     setBusy(true); setError(null);
     try {
       if (activityKind === "poll") {
         const options = activityOptions.split(/\n|,/).map((item) => item.trim()).filter(Boolean);
         await createSharedFeedActivity(feedId, { kind: "poll", title: activityTitle.trim(), details: activityDetails.trim(), options });
-      } else {
-        const startsAt = new Date(activityStartsAt);
-        if (!Number.isFinite(startsAt.getTime())) throw new Error("Etkinlik tarihi geçersiz. Örnek: 2026-12-10T17:00:00+03:00");
+      } else if (startsAt) {
         await createSharedFeedActivity(feedId, { kind: "event", title: activityTitle.trim(), details: activityDetails.trim(), startsAt: startsAt.toISOString() });
+      } else {
+        setError("Buluşma için takvimden tarih ve saat seç.");
+        return;
       }
-      setActivityTitle(""); setActivityDetails(""); setActivityOptions(""); setActivityStartsAt("");
+      setActivityTitle(""); setActivityDetails(""); setActivityOptions("");
+      setActivityDate(null); setActivityTime(null);
       setActivities((await getSharedFeedActivities(feedId)).activities);
     } catch (cause) { setError(apiErrorMessage(cause, "Ortak etkinlik oluşturulamadı.")); }
     finally { setBusy(false); }
@@ -98,8 +112,8 @@ export default function SharedFeedDetailScreen() {
           </View>
           <TextInput value={activityTitle} onChangeText={setActivityTitle} maxLength={120} placeholder={activityKind === "poll" ? "Anket sorusu" : "Buluşma başlığı"} placeholderTextColor={colors.muted} style={{ minHeight: 44, marginTop: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.background, color: colors.text }} />
           <TextInput value={activityDetails} onChangeText={setActivityDetails} maxLength={1000} placeholder="Açıklama" placeholderTextColor={colors.muted} style={{ minHeight: 44, marginTop: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.background, color: colors.text }} />
-          {activityKind === "poll" ? <TextInput value={activityOptions} onChangeText={setActivityOptions} maxLength={600} placeholder="Seçenekleri virgül veya satırla ayır" placeholderTextColor={colors.muted} style={{ minHeight: 44, marginTop: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.background, color: colors.text }} /> : <TextInput value={activityStartsAt} onChangeText={setActivityStartsAt} maxLength={35} placeholder="Tarih/saat: 2026-12-10T17:00:00+03:00" placeholderTextColor={colors.muted} style={{ minHeight: 44, marginTop: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.background, color: colors.text }} />}
-          <NetworkButton label={activityKind === "poll" ? "Anket oluştur" : "Buluşma planla"} onPress={() => void submitActivity()} loading={busy} disabled={!activityTitle.trim() || (activityKind === "poll" && activityOptions.split(/\n|,/).filter((item) => item.trim()).length < 2) || (activityKind === "event" && !activityStartsAt.trim())} style={{ marginTop: 8 }} />
+          {activityKind === "poll" ? <TextInput value={activityOptions} onChangeText={setActivityOptions} maxLength={600} placeholder="Seçenekleri virgül veya satırla ayır" placeholderTextColor={colors.muted} style={{ minHeight: 44, marginTop: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.background, color: colors.text }} /> : <NetworkDateTimePicker date={activityDate} time={activityTime} onDateChange={setActivityDate} onTimeChange={setActivityTime} />}
+          <NetworkButton label={activityKind === "poll" ? "Anket oluştur" : "Buluşma planla"} onPress={() => void submitActivity()} loading={busy} disabled={!activityTitle.trim() || (activityKind === "poll" && activityOptions.split(/\n|,/).filter((item) => item.trim()).length < 2) || (activityKind === "event" && (!activityDate || !activityTime))} style={{ marginTop: 8 }} />
         </View>
         {!posts.length && !error ? <NetworkEmpty title="Bu konularda henüz gönderi yok" body="Üyelerin bu konularda herkese açık gönderileri paylaştıkça burada görünür." /> : posts.map((post) => <PostCard key={post.id} post={post} onLike={() => like(post)} onAuthorPress={() => router.push(`/profile/${post.author.id}` as never)} />)}
         {cursor ? <NetworkButton label="Daha eski gönderileri yükle" kind="secondary" onPress={() => void more()} loading={busy} style={{ marginTop: 12 }} /> : null}

@@ -70,14 +70,14 @@ export function NetworkThemeProvider({
     if (Platform.OS === "web" && typeof document !== "undefined") {
       document.documentElement.dataset.networkTheme = scheme;
       const meta = document.querySelector('meta[name="theme-color"]');
-      meta?.setAttribute("content", colors.navy);
+      meta?.setAttribute("content", colors.background);
       document.documentElement.dataset.networkFont = design.font;
       document.documentElement.style.setProperty(
         "--network-radius",
         `${design.radius}px`,
       );
     }
-  }, [design.font, design.radius, scheme, colors.navy]);
+  }, [design.font, design.radius, scheme, colors.background]);
 
   const value = useMemo(
     () => ({

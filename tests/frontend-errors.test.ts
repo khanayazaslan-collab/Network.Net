@@ -17,6 +17,12 @@ describe("network frontend error states", () => {
     );
   });
 
+  it("explains event time validation errors in Turkish", () => {
+    expect(apiErrorMessage(new NetworkApiError("invalid_event_time", 400))).toBe(
+      "Etkinlik tarihi gelecekte ve en fazla 366 gün içinde olmalı.",
+    );
+  });
+
   it("requires a meaningful password length in the client", () => {
     const password = "too-short";
     expect(password.length).toBeLessThan(12);

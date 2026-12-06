@@ -1,12 +1,14 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, Platform } from "react-native";
+import { Image, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, Platform } from "react-native";
 import type { NetworkClubPrompt, NetworkClubEvent } from "@shared/network";
 import {
   NetworkButton,
   NetworkField,
   NetworkHeader,
+  NetworkImage,
   NetworkInlineMessage,
   NetworkConfirm,
   NetworkScreen,
@@ -15,6 +17,8 @@ import {
   apiErrorMessage,
   createClubChannel,
   createClubPrompt,
+  pickedAssetToBase64,
+  uploadMedia,
   deleteClub,
   deleteClubChannel,
   deleteClubChannelMessage,
@@ -41,6 +45,11 @@ import { createRoom } from "@/lib/network-rooms";
 import { useNetworkAuth } from "@/lib/network-auth";
 import { useNetworkTheme } from "@/lib/network-theme";
 import { safeBack } from "@/lib/safe-back";
+import { NetworkDateTimePicker } from "@/components/network/NetworkDateTimePicker";
+import { combineLocalDateAndTime, isValidEventTime } from "@/lib/event-date-time";
+import { blobToImageMedia } from "@/lib/network-media-helpers";
+import { pickFileWeb } from "@/lib/web-file";
+import { BYTES_PER_MB, MAX_POST_IMAGE_BYTES } from "@shared/media-limits";
 
 export default function ClubScreen() {
   const router = useRouter();
@@ -82,13 +91,67 @@ export default function ClubScreen() {
   const [eventTitle, setEventTitle] = useState("");
   const [eventDescription, setEventDescription] = useState("");
   const [eventLocation, setEventLocation] = useState("");
-  const [eventStartsAt, setEventStartsAt] = useState("");
+  const [eventDate, setEventDate] = useState<Date | null>(null);
+  const [eventTime, setEventTime] = useState<string | null>(null);
+  const [eventImageAsset, setEventImageAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [eventImageFile, setEventImageFile] = useState<File | null>(null);
+  const [eventImagePreview, setEventImagePreview] = useState<string | null>(null);
+  const [eventImageBusy, setEventImageBusy] = useState(false);
   const [clearClubPassword, setClearClubPassword] = useState(false);
   const [joinPassword, setJoinPassword] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { width } = useWindowDimensions();
   const wideWeb = Platform.OS === "web" && width >= 1000;
+
+  const clearEventImage = () => {
+    if (eventImageFile && eventImagePreview) URL.revokeObjectURL(eventImagePreview);
+    setEventImageAsset(null);
+    setEventImageFile(null);
+    setEventImagePreview(null);
+  };
+
+  const pickEventImage = async () => {
+    setError(null);
+    setEventImageBusy(true);
+    try {
+      if (Platform.OS === "web") {
+        const file = await pickFileWeb("image/jpeg,image/png,image/webp,image/gif");
+        if (!file) return;
+        if (file.size > MAX_POST_IMAGE_BYTES) {
+          setError(`Görsel en fazla ${Math.round(MAX_POST_IMAGE_BYTES / BYTES_PER_MB)} MB olabilir.`);
+          return;
+        }
+        if (eventImageFile && eventImagePreview) URL.revokeObjectURL(eventImagePreview);
+        setEventImageAsset(null);
+        setEventImageFile(file);
+        setEventImagePreview(URL.createObjectURL(file));
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: false,
+        quality: 1,
+        selectionLimit: 1,
+        base64: true,
+      });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      if (asset.fileSize && asset.fileSize > MAX_POST_IMAGE_BYTES) {
+        setError(`Görsel en fazla ${Math.round(MAX_POST_IMAGE_BYTES / BYTES_PER_MB)} MB olabilir.`);
+        return;
+      }
+      if (eventImageFile && eventImagePreview) URL.revokeObjectURL(eventImagePreview);
+      setEventImageFile(null);
+      setEventImageAsset(asset);
+      setEventImagePreview(asset.uri);
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Etkinlik görseli seçilemedi."));
+    } finally {
+      setEventImageBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (!Number.isSafeInteger(clubId) || clubId <= 0) return;
@@ -297,13 +360,31 @@ export default function ClubScreen() {
   };
 
   const addEvent = async () => {
-    if (!eventTitle.trim() || !eventStartsAt.trim() || busy) return;
+    if (!eventTitle.trim() || busy) return;
+    const startsAt = combineLocalDateAndTime(eventDate, eventTime);
+    if (!startsAt) {
+      setError("Etkinlik için takvimden tarih ve saat seç.");
+      return;
+    }
+    if (!isValidEventTime(eventDate, eventTime)) {
+      setError("Etkinlik tarihi gelecekte ve en fazla 366 gün içinde olmalı.");
+      return;
+    }
     setBusy(true);
+    setError(null);
     try {
-      const parsed = new Date(eventStartsAt);
-      if (!Number.isFinite(parsed.getTime())) throw new Error("Tarih biçimi geçersiz. Örnek: 2026-12-10T17:00:00+03:00");
-      await createClubEvent(clubId, { title: eventTitle.trim(), description: eventDescription.trim(), location: eventLocation.trim(), startsAt: parsed.toISOString() });
-      setEventTitle(""); setEventDescription(""); setEventLocation(""); setEventStartsAt("");
+      let mediaId: number | undefined;
+      if (eventImageFile) {
+        const encoded = await blobToImageMedia(eventImageFile, MAX_POST_IMAGE_BYTES);
+        mediaId = (await uploadMedia(encoded.data, encoded.mimeType, "post")).mediaId;
+      } else if (eventImageAsset) {
+        const encoded = await pickedAssetToBase64(eventImageAsset, MAX_POST_IMAGE_BYTES);
+        mediaId = (await uploadMedia(encoded.data, encoded.mimeType, "post")).mediaId;
+      }
+      await createClubEvent(clubId, { title: eventTitle.trim(), description: eventDescription.trim(), location: eventLocation.trim(), mediaId, startsAt: startsAt.toISOString() });
+      setEventTitle(""); setEventDescription(""); setEventLocation("");
+      setEventDate(null); setEventTime(null);
+      clearEventImage();
       setEvents((await getClubEvents(clubId)).events);
     } catch (cause) { setError(apiErrorMessage(cause, "Etkinlik oluşturulamadı.")); }
     finally { setBusy(false); }
@@ -393,6 +474,7 @@ export default function ClubScreen() {
           <Text style={{ color: colors.text, fontSize: 17, fontWeight: "900", marginBottom: 8 }}>Kulüp etkinlikleri</Text>
           {!events.length ? <Text style={{ color: colors.muted, marginBottom: 8 }}>Henüz planlanmış etkinlik yok.</Text> : events.map((event) => <View key={event.id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
             <Text style={{ color: colors.text, fontWeight: "800" }}>{event.title}</Text>
+            {event.mediaId ? <NetworkImage mediaId={event.mediaId} accessibilityLabel={`${event.title} etkinlik görseli`} style={{ width: "100%", aspectRatio: 16 / 9, borderRadius: 12, marginTop: 8 }} /> : null}
             <Text style={{ color: colors.muted, marginTop: 3 }}>{new Date(event.startsAt).toLocaleString("tr-TR")}{event.location ? ` · ${event.location}` : ""}</Text>
             {event.description ? <Text style={{ color: colors.muted, marginTop: 4 }}>{event.description}</Text> : null}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
@@ -402,12 +484,21 @@ export default function ClubScreen() {
             </View>
           </View>)}
           {canManageChannels ? <View style={{ marginTop: 8 }}>
-            <Text style={{ color: colors.muted, marginBottom: 8 }}>Yeni etkinlik · yerel tarih/saat yazabilirsin.</Text>
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: "800", marginBottom: 8 }}>Yeni etkinlik</Text>
             <NetworkField label="Etkinlik adı" value={eventTitle} onChangeText={setEventTitle} maxLength={100} />
-            <NetworkField label="Tarih ve saat (ISO biçimi)" value={eventStartsAt} onChangeText={setEventStartsAt} placeholder="2026-12-10T17:00:00+03:00" />
+            <NetworkDateTimePicker date={eventDate} time={eventTime} onDateChange={setEventDate} onTimeChange={setEventTime} />
+            <View style={{ marginTop: 12 }}>
+              <Text style={{ color: colors.text, fontWeight: "700", marginBottom: 6 }}>Etkinlik görseli</Text>
+              {eventImagePreview ? <Image accessibilityLabel="Seçilen etkinlik görseli" source={{ uri: eventImagePreview }} resizeMode="cover" style={{ width: "100%", aspectRatio: 16 / 9, borderRadius: 12, marginBottom: 8 }} /> : null}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <NetworkButton label={eventImagePreview ? "Görseli değiştir" : "Görsel ekle"} kind="secondary" onPress={() => void pickEventImage()} loading={eventImageBusy} disabled={busy} />
+                {eventImagePreview ? <Pressable accessibilityRole="button" accessibilityLabel="Etkinlik görselini kaldır" onPress={clearEventImage} style={{ minHeight: 42, justifyContent: "center", paddingHorizontal: 10 }}><Text style={{ color: colors.error }}>Kaldır</Text></Pressable> : null}
+              </View>
+              <Text style={{ color: colors.muted, fontSize: 12, marginTop: 5 }}>JPEG, PNG, WebP veya GIF · en fazla 5 MB</Text>
+            </View>
             <NetworkField label="Konum (isteğe bağlı)" value={eventLocation} onChangeText={setEventLocation} maxLength={180} />
             <NetworkField label="Açıklama" value={eventDescription} onChangeText={setEventDescription} maxLength={1000} multiline />
-            <NetworkButton label="Etkinlik oluştur" onPress={() => void addEvent()} loading={busy} disabled={!eventTitle.trim() || !eventStartsAt.trim()} />
+            <NetworkButton label="Etkinlik oluştur" onPress={() => void addEvent()} loading={busy} disabled={!eventTitle.trim() || !eventDate || !eventTime} />
           </View> : null}
         </View> : null}
         <Text style={{ color: colors.text, fontWeight: "900", marginVertical: 8 }}>KANALLAR</Text>

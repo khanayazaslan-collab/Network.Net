@@ -79,7 +79,7 @@ export function AnimatedNavLink({
   compact?: boolean;
   onPress: () => void;
 }) {
-  const { colors, fontFamily } = useNetworkTheme();
+  const { colors, fontFamily, scheme } = useNetworkTheme();
   const scale = useRef(new Animated.Value(1)).current;
   const iconMotion = useRef(new Animated.Value(0)).current;
   const [hovered, setHovered] = useState(false);
@@ -131,6 +131,11 @@ export function AnimatedNavLink({
           alignItems: "center",
           gap: 13,
           backgroundColor: active ? colors.accentSoft : hovered ? colors.elevated : "transparent",
+          shadowColor: active ? colors.accent : "transparent",
+          shadowOpacity: active ? (scheme === "dark" ? 0.16 : 0.1) : 0,
+          shadowRadius: active ? 12 : 0,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: active ? 2 : 0,
           transform: [{ scale }],
         }}
       >

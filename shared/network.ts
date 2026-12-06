@@ -134,6 +134,7 @@ export type NetworkClubEvent = {
   title: string;
   description: string;
   location: string;
+  mediaId: number | null;
   startsAt: string;
   endsAt: string | null;
   goingCount: number;
@@ -176,6 +177,6 @@ GET /conversations => {conversations}; POST /conversations {userId} => {conversa
 GET /conversations/:id/events?session=<token> => SSE new-message notifications optional; mobile may refetch message deltas while screen active, disclose this not websocket.
 POST /reports {userId?,postId?,reason,details?} => {message}; GET /admin/reports => {reports}; POST /admin/reports/:id/resolve => {message}
 POST /beta-feedback {category:'bug'|'idea'|'usability'|'other',message}; GET /beta-feedback/mine => {feedback}; GET /admin/beta-feedback and PATCH /admin/beta-feedback/:id {status} are Docka-owner-only.
-GET /clubs/:id/events => {events}; POST /clubs/:id/events {title,description,location,startsAt,endsAt?}; PUT /club-events/:id/rsvp {status:'going'|'interested'|'none'}; DELETE /club-events/:id.
+GET /clubs/:id/events => {events}; POST /clubs/:id/events {title,description,location,mediaId?,startsAt,endsAt?}; PUT /club-events/:id/rsvp {status:'going'|'interested'|'none'}; DELETE /club-events/:id.
 POST /admin/invites {days} => {inviteToken,expiresAt}; GET /admin/invites => {invites}
 No anonymous endpoint can set age_verified; status always anonymousAvailable:false. */

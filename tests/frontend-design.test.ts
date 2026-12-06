@@ -19,6 +19,46 @@ describe("web design editor helpers", () => {
       }).light.accent,
     ).toBe("#A01020");
   });
+  it("migrates the previous default theme and keeps explicit design overrides", () => {
+    const previous = {
+      ...DEFAULT_SITE_DESIGN,
+      radius: 12,
+      light: {
+        ...DEFAULT_SITE_DESIGN.light,
+        background: "#FFFFFF",
+        surface: "#FCFBFF",
+        elevated: "#F2F0FA",
+        muted: "#5D5872",
+        border: "#D9D3EA",
+        accentSoft: "#EEE9FF",
+        success: "#16785C",
+      },
+      dark: {
+        ...DEFAULT_SITE_DESIGN.dark,
+        background: "#0B0D16",
+        surface: "#131827",
+        elevated: "#1C2335",
+        muted: "#B3B8CE",
+        border: "#333A57",
+        accent: "#A99AFF",
+        accentSoft: "#282244",
+        success: "#65D9AF",
+      },
+    };
+
+    expect(normalizeSiteDesign(previous)).toEqual(DEFAULT_SITE_DESIGN);
+
+    const customized = normalizeSiteDesign({
+      ...previous,
+      radius: 16,
+      light: { ...previous.light, accent: "#A01020" },
+    });
+    expect(customized.radius).toBe(16);
+    expect(customized.light.accent).toBe("#A01020");
+    expect(customized.light.background).toBe(
+      DEFAULT_SITE_DESIGN.light.background,
+    );
+  });
   it("normalizes long duplicate IDs without infinite loop or collision", () => {
     const b = makeDesignBlock("ad", "feed", "top", 1);
     b.id = "a".repeat(64);
