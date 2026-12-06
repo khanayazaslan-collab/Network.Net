@@ -344,11 +344,15 @@ export const networkClubEvents = mysqlTable(
     title: varchar("title", { length: 100 }).notNull(),
     description: varchar("description", { length: 1000 }).notNull().default(""),
     location: varchar("location", { length: 180 }).notNull().default(""),
+    mediaId: int("mediaId"),
     startsAt: timestamp("startsAt").notNull(),
     endsAt: timestamp("endsAt"),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
   },
-  (table) => [index("network_club_events_club_idx").on(table.clubId, table.startsAt)],
+  (table) => [
+    index("network_club_events_club_idx").on(table.clubId, table.startsAt),
+    index("network_club_events_media_idx").on(table.mediaId),
+  ],
 );
 
 export const networkClubEventRsvps = mysqlTable(

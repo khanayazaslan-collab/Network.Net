@@ -56,6 +56,31 @@ const isSlot = (v: unknown): v is DesignSlot =>
   typeof v === "string" && (DESIGN_SLOTS as readonly string[]).includes(v);
 const number = (v: unknown, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? v : fallback;
+const PREVIOUS_DEFAULT_RADIUS = 12;
+const PREVIOUS_DEFAULT_PALETTE_VALUES: Record<
+  "light" | "dark",
+  Partial<SitePalette>
+> = {
+  light: {
+    background: "#FFFFFF",
+    surface: "#FCFBFF",
+    elevated: "#F2F0FA",
+    muted: "#5D5872",
+    border: "#D9D3EA",
+    accentSoft: "#EEE9FF",
+    success: "#16785C",
+  },
+  dark: {
+    background: "#0B0D16",
+    surface: "#131827",
+    elevated: "#1C2335",
+    muted: "#B3B8CE",
+    border: "#333A57",
+    accent: "#A99AFF",
+    accentSoft: "#282244",
+    success: "#65D9AF",
+  },
+};
 export function isApprovedDesignColor(v: unknown): v is string {
   return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
 }
@@ -89,11 +114,18 @@ export function safeDesignUrl(value: unknown): string | null {
     return null;
   }
 }
-function normalizePalette(value: unknown, fallback: SitePalette): SitePalette {
+function normalizePalette(
+  value: unknown,
+  fallback: SitePalette,
+  previousDefaults: Partial<SitePalette>,
+): SitePalette {
   const raw = isRecord(value) ? value : {};
   const result = { ...fallback };
   for (const key of DESIGN_PALETTE_KEYS) {
-    if (isApprovedDesignColor(raw[key])) result[key] = raw[key];
+    if (isApprovedDesignColor(raw[key])) {
+      result[key] =
+        raw[key] === previousDefaults[key] ? fallback[key] : raw[key];
+    }
   }
   return result;
 }
@@ -160,10 +192,26 @@ export function normalizeSiteDesign(value: unknown): SiteDesign {
     version: 1,
     font: isFont(raw.font) ? raw.font : DEFAULT_SITE_DESIGN.font,
     radius: Math.round(
-      Math.min(24, Math.max(0, number(raw.radius, DEFAULT_SITE_DESIGN.radius))),
+      Math.min(
+        24,
+        Math.max(
+          0,
+          raw.radius === PREVIOUS_DEFAULT_RADIUS
+            ? DEFAULT_SITE_DESIGN.radius
+            : number(raw.radius, DEFAULT_SITE_DESIGN.radius),
+        ),
+      ),
     ),
-    light: normalizePalette(raw.light, DEFAULT_SITE_DESIGN.light),
-    dark: normalizePalette(raw.dark, DEFAULT_SITE_DESIGN.dark),
+    light: normalizePalette(
+      raw.light,
+      DEFAULT_SITE_DESIGN.light,
+      PREVIOUS_DEFAULT_PALETTE_VALUES.light,
+    ),
+    dark: normalizePalette(
+      raw.dark,
+      DEFAULT_SITE_DESIGN.dark,
+      PREVIOUS_DEFAULT_PALETTE_VALUES.dark,
+    ),
     icons: {
       feed: isIcon(icons.feed) ? icons.feed : DEFAULT_SITE_DESIGN.icons.feed,
       discover: isIcon(icons.discover)

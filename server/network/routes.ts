@@ -40,6 +40,7 @@ import {
   networkComments,
   networkClubs,
   networkClubMembers,
+  networkClubEvents,
   networkClubChannels,
   networkClubMessages,
   networkNotifications,
@@ -3257,8 +3258,25 @@ export function registerNetworkRoutes(app: Express): void {
             ),
           )
           .limit(1);
-        if (!posts[0] || !(await visiblePost(db, posts[0], auth.account.id)))
-          fail(404, "media_not_found");
+        const visible =
+          posts[0] && (await visiblePost(db, posts[0], auth.account.id));
+        if (!visible) {
+          const clubEvents = await db
+            .select({ id: networkClubEvents.id })
+            .from(networkClubEvents)
+            .innerJoin(
+              networkClubMembers,
+              eq(networkClubMembers.clubId, networkClubEvents.clubId),
+            )
+            .where(
+              and(
+                eq(networkClubEvents.mediaId, media.id),
+                eq(networkClubMembers.accountId, auth.account.id),
+              ),
+            )
+            .limit(1);
+          if (!clubEvents[0]) fail(404, "media_not_found");
+        }
       } else if (media.purpose === "badge") {
         const staffRows = await db
           .select({ accountId: networkModerators.accountId })

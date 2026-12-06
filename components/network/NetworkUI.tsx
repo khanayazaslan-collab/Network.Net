@@ -150,7 +150,7 @@ export function NetworkCard({
   children: React.ReactNode;
   style?: object;
 }) {
-  const { colors, radius } = useNetworkTheme();
+  const { colors, radius, scheme } = useNetworkTheme();
   return (
     <View
       style={[
@@ -159,11 +159,11 @@ export function NetworkCard({
           backgroundColor: colors.surface,
           borderColor: colors.border,
           borderRadius: radius,
-          shadowColor: colors.navy,
-          shadowOpacity: 0.12,
-          shadowRadius: 18,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: 2,
+          shadowColor: scheme === "dark" ? "#000000" : colors.navy,
+          shadowOpacity: scheme === "dark" ? 0.28 : 0.1,
+          shadowRadius: scheme === "dark" ? 14 : 16,
+          shadowOffset: { width: 0, height: scheme === "dark" ? 5 : 4 },
+          elevation: scheme === "dark" ? 3 : 2,
         },
         style,
       ]}
@@ -190,7 +190,7 @@ export function NetworkButton({
   icon?: React.ComponentProps<typeof MaterialIcons>["name"];
   style?: object;
 }) {
-  const { colors, radius, fontFamily } = useNetworkTheme();
+  const { colors, radius, fontFamily, scheme } = useNetworkTheme();
   const pressScale = useRef(new Animated.Value(1)).current;
   const palette =
     kind === "primary"
@@ -232,8 +232,9 @@ export function NetworkButton({
           borderRadius: radius,
           opacity: pressed ? 0.78 : disabled ? 0.5 : 1,
           shadowColor: kind === "primary" ? colors.accent : "transparent",
-          shadowOpacity: kind === "primary" ? 0.22 : 0,
-          shadowRadius: 14,
+          shadowOpacity:
+            kind === "primary" ? (scheme === "dark" ? 0.2 : 0.16) : 0,
+          shadowRadius: kind === "primary" ? 16 : 0,
           shadowOffset: { width: 0, height: 4 },
           elevation: kind === "primary" ? 3 : 0,
         },

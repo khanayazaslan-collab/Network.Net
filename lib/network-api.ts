@@ -695,7 +695,7 @@ export async function getClubEvents(clubId: number) {
   return networkRequest<{ events: NetworkClubEvent[] }>(`/clubs/${clubId}/events`);
 }
 
-export async function createClubEvent(clubId: number, input: { title: string; description: string; location: string; startsAt: string; endsAt?: string | null }) {
+export async function createClubEvent(clubId: number, input: { title: string; description: string; location: string; mediaId?: number; startsAt: string; endsAt?: string | null }) {
   return networkRequest<{ eventId: number }>(`/clubs/${clubId}/events`, { method: "POST", body: JSON.stringify(input) });
 }
 

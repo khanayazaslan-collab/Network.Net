@@ -159,6 +159,10 @@ export function designReasonMessage(reason: string): string {
 const API_ERROR_TR: Record<string, string> = {
   internal_error:
     "Sunucuda beklenmeyen bir sorun oluştu. Lütfen biraz sonra tekrar dene.",
+  invalid_event_time:
+    "Etkinlik tarihi gelecekte ve en fazla 366 gün içinde olmalı.",
+  invalid_event_image:
+    "Etkinlik görseli yüklenemedi. Başka bir görsel deneyin.",
   database_not_ready:
     "Veritabanı bağlantısı hazır değil. Sunucu ayarları kontrol ediliyor.",
   captcha_unavailable:
