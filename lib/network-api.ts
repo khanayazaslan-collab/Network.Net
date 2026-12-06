@@ -687,6 +687,100 @@ export async function submitYilanScore(score: number, durationSeconds: number) {
   return networkRequest<{ saved: boolean; score: number }>("/games/yilan/score", { method: "POST", body: JSON.stringify({ score, durationSeconds }) });
 }
 
+export type NetworkGameId = "yilan" | "tabu" | "network-race";
+export type NetworkGameLeaderboardEntry = YilanLeaderboardEntry;
+
+export async function getGameLeaderboard(game: NetworkGameId, limit = 10) {
+  return networkRequest<{ leaderboard: NetworkGameLeaderboardEntry[] }>(
+    `/games/leaderboard?game=${encodeURIComponent(game)}&limit=${limit}`,
+  );
+}
+
+export async function submitNetworkGameScore(
+  game: NetworkGameId,
+  score: number,
+  durationSeconds: number,
+) {
+  return networkRequest<{ saved: boolean; game: NetworkGameId; score: number }>(
+    `/games/${game}/score`,
+    { method: "POST", body: JSON.stringify({ score, durationSeconds }) },
+  );
+}
+
+export type TabuRoomListItem = {
+  id: string;
+  code: string;
+  mode: "team" | "club";
+  clubId: number | null;
+  hostId: number;
+  stage: "lobby" | "playing" | "finished";
+  rounds: 1 | 2;
+  category: string;
+  playerCount: number;
+  maxPlayers: number;
+  players: Array<{ accountId: number; displayName: string; team: "A" | "B" }>;
+};
+
+export type TabuRoomState = Omit<TabuRoomListItem, "players"> & {
+  players: Array<TabuRoomListItem["players"][number] & { isHost: boolean }>;
+  totalTurns: number;
+  turn: number;
+  turnTeam: "A" | "B" | null;
+  narratorId: number | null;
+  deadlineAt: number | null;
+  myTeam: "A" | "B";
+  isHost: boolean;
+  scores: { A: number; B: number };
+  card: { category: string; word: string; forbidden: string[] } | null;
+  scoreSaveState: "pending" | "saved" | "failed";
+};
+
+export async function createTabuRoom(input: {
+  mode: "team" | "club";
+  clubId?: number;
+  rounds: 1 | 2;
+  category: string;
+}) {
+  return networkRequest<{ room: TabuRoomListItem; ticket: string }>("/games/tabu/rooms", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function joinTabuRoom(code: string, team?: "A" | "B") {
+  return networkRequest<{ room: TabuRoomListItem; ticket: string }>(
+    "/games/tabu/rooms/join",
+    { method: "POST", body: JSON.stringify({ code, team }) },
+  );
+}
+
+export async function getTabuRoom(roomId: string) {
+  return networkRequest<{ room: TabuRoomState }>(`/games/tabu/rooms/${encodeURIComponent(roomId)}`);
+}
+
+export async function getTabuRoomTicket(roomId: string) {
+  return networkRequest<{ ticket: string }>(
+    `/games/tabu/rooms/${encodeURIComponent(roomId)}/ticket`,
+    { method: "POST" },
+  );
+}
+
+export async function leaveTabuRoom(roomId: string) {
+  return networkRequest<{ ok: boolean }>(
+    `/games/tabu/rooms/${encodeURIComponent(roomId)}/leave`,
+    { method: "POST" },
+  );
+}
+
+export async function connectTabuGameSocket(ticket: string): Promise<WebSocket> {
+  let base = await getNetworkApiBaseUrl();
+  if (Platform.OS === "web" && !base) base = window.location.origin;
+  if (!base) throw new NetworkApiError("Sunucu adresi ayarlı değil.", 0, "API_NOT_CONFIGURED");
+  const url = new URL(`${base}${NETWORK_PREFIX}/games/live`);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return new WebSocket(url.toString(), ["network-game", `ticket.${ticket}`]);
+}
+
 export async function getAdminSystemStatus() {
   return networkRequest<{ status: "ok"; version: string; database: "connected"; activeAccounts: number; posts: number; clubs: number; openReports: number; pendingFeedback: number; checkedAt: string }>("/admin/system-status");
 }

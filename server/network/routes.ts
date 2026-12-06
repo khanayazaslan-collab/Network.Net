@@ -8,6 +8,7 @@ import express, {
   type Response,
   type RequestHandler,
 } from "express";
+import type { Server } from "node:http";
 import {
   and,
   desc,
@@ -53,7 +54,6 @@ import {
   networkReports,
   networkBetaFeedback,
   networkAccountModerationActions,
-  networkGameScores,
   networkSessions,
   networkModerators,
   type NetworkAccount,
@@ -126,6 +126,7 @@ import { registerRoomRoutes, startDirectCallRoom } from "./rooms";
 import { turnstileIsConfigured, verifyTurnstile } from "./captcha";
 import { consumeRateLimitBucket, type RateLimitBucket } from "./rate-limit";
 import { registerCommunityRoutes } from "./community";
+import { registerGameRoutes } from "./games";
 import {
   getIyzicoConfig,
   iyzicoRequest,
@@ -1116,7 +1117,7 @@ const inviteBody = z.object({
   days: z.coerce.number().int().min(1).max(30).default(7),
 });
 
-export function registerNetworkRoutes(app: Express): void {
+export function registerNetworkRoutes(app: Express, server?: Server): void {
   const router = express.Router();
   // Oda uç noktaları sık polling yapar; kendi (daha yüksek) sınırını rooms.ts uygular.
   router.use((req, res, next) => {
@@ -3680,29 +3681,6 @@ export function registerNetworkRoutes(app: Express): void {
     res.json({ actions: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
   }));
 
-  router.get("/games/yilan/leaderboard", asyncRoute(async (req, res) => {
-    const auth = await authenticate(req);
-    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
-    const rows = await requireDb().select({ accountId: networkGameScores.accountId, displayName: networkAccounts.displayName, username: networkAccounts.username, bestScore: networkGameScores.bestScore, totalPoints: networkGameScores.totalPoints, gamesPlayed: networkGameScores.gamesPlayed })
-      .from(networkGameScores).innerJoin(networkAccounts, eq(networkGameScores.accountId, networkAccounts.id))
-      .where(and(eq(networkGameScores.game, "yilan"), eq(networkAccounts.disabled, false)))
-      .orderBy(desc(networkGameScores.totalPoints), desc(networkGameScores.bestScore), networkGameScores.accountId).limit(limit);
-    res.json({ leaderboard: rows });
-  }));
-
-  router.post("/games/yilan/score", asyncRoute(async (req, res) => {
-    const auth = await authenticate(req);
-    const input = parse(z.object({ score: z.number().int().min(10).max(30000), durationSeconds: z.number().int().min(5).max(3600) }).strict(), req.body);
-    if (input.score % 10 !== 0 || input.score > input.durationSeconds * 30) fail(400, "invalid_game_score");
-    const db = requireDb();
-    const [previous] = await db.select({ updatedAt: networkGameScores.updatedAt }).from(networkGameScores)
-      .where(and(eq(networkGameScores.game, "yilan"), eq(networkGameScores.accountId, auth.account.id))).limit(1);
-    if (previous && Date.now() - previous.updatedAt.getTime() < 10_000) fail(429, "game_score_cooldown");
-    await db.insert(networkGameScores).values({ game: "yilan", accountId: auth.account.id, bestScore: input.score, totalPoints: input.score, gamesPlayed: 1 })
-      .onDuplicateKeyUpdate({ set: { bestScore: sql`GREATEST(${networkGameScores.bestScore}, ${input.score})`, totalPoints: sql`${networkGameScores.totalPoints} + ${input.score}`, gamesPlayed: sql`${networkGameScores.gamesPlayed} + 1`, updatedAt: new Date() } });
-    res.json({ saved: true, score: input.score });
-  }));
-
   router.get("/admin/system-status", asyncRoute(async (req, res) => {
     const auth = await authenticate(req);
     if (!isOwner(auth.account)) fail(403, "owner_required");
@@ -3867,6 +3845,7 @@ export function registerNetworkRoutes(app: Express): void {
   });
   registerRoomRoutes(router, { authenticate, requireDb, fail });
   registerDesignRoutes(router, { authenticate, requireDb, fail });
+  const gameRuntime = registerGameRoutes(router, { authenticate, requireDb, fail });
 
   router.use((error: unknown, _req: Request, res: Response, _next: unknown) => {
     if (res.headersSent) return;
@@ -3887,4 +3866,5 @@ export function registerNetworkRoutes(app: Express): void {
   });
 
   app.use("/api/network", router);
+  if (server) gameRuntime.attach(server);
 }

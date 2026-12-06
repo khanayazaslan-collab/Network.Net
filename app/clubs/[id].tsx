@@ -575,9 +575,9 @@ export default function ClubScreen() {
         ) : channel ? <Text style={{ color: colors.muted }}>Odaya katılmak için kanalın Katıl düğmesine dokun.</Text> : null}
         <View style={{ marginTop: 12, padding: 12, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
           <Text style={{ color: colors.text, fontWeight: "900" }}>Kulüp oyun odaları</Text>
-          <Text style={{ color: colors.muted, marginTop: 4 }}>Arkadaşlarınla kulüpte Yılan oyna, puan tablosuna katıl veya aynı cihazda Sakın Söyle turu başlat.</Text>
-          <NetworkButton label="Kulüp içinde Yılan oyna" icon="sports-esports" kind="secondary" onPress={() => router.push({ pathname: "/games/yilan", params: { clubId: String(clubId) } } as never)} style={{ marginTop: 8 }} />
-          <NetworkButton label="Kulüpte Sakın Söyle oyna" icon="quiz" kind="secondary" onPress={() => router.push({ pathname: "/games/sakin-soyle", params: { clubId: String(clubId) } } as never)} style={{ marginTop: 8 }} />
+          <Text style={{ color: colors.muted, marginTop: 4 }}>Kulüp üyeleriyle canlı Tabu oynayın; Yılan 3D ve Network Sprint'i tek başınıza oynayıp global puan toplayın.</Text>
+          <NetworkButton label="Yılan 3D oyna" icon="sports-esports" kind="secondary" onPress={() => router.push("/games/yilan" as never)} style={{ marginTop: 8 }} />
+          <NetworkButton label="Kulüpte Tabu oyna" icon="quiz" kind="secondary" onPress={() => router.push({ pathname: "/games/tabu", params: { clubId: String(clubId) } } as never)} style={{ marginTop: 8 }} />
         </View>
         </>}
       </ScrollView>
