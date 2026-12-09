@@ -1,0 +1,4 @@
+-- Bu dosya bilinçli olarak boştur.
+-- Drizzle yalnızca dosyadaki farkları değil, snapshot zincirini kullanır;
+-- 0016 snapshot 0014 ile aynı olduğu için ek işlem üretilmez.
+-- (MySQL 8.4 CREATE INDEX IF NOT EXISTS desteklemez.)
