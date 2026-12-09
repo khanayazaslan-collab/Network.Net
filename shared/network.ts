@@ -165,14 +165,14 @@ export type NetworkStatus = {
 GET /status => NetworkStatus
 POST /setup {setupKey,email,password,displayName} => {message} (never auto-verify)
 POST /register {inviteToken?,email,password,displayName} => {message}; inviteToken is optional
-POST /login {email,password} => {token,user:NetworkUser}; email field also accepts 'Docka' owner username, no owner email claimed. GET /me => {user}; POST /logout => {message}
+POST /login {email,password} => {user:NetworkUser, token?}; web gets HttpOnly session cookie + csrfToken (no token in body), mobile gets token; email field also accepts 'Docka' owner username, no owner email claimed. GET /me => {user}; POST /logout => {message}
 POST /email/resend {email} and /password/forgot {email} => {message}; POST /email/verify {email,code} => {message} (6 digit, one-time, 10 minute expiry); POST /password/reset {token,password} => {message}
 GET /feed => ranked followed-author posts {posts:NetworkPost[]}; POST /posts {body,mediaId?,visibility,categories?} => {post}; POST /posts/:id/view {dwellMs} and POST /posts/:id/click record ranking signals; POST /posts/:id/like => {liked,likeCount}; DELETE /posts/:id => {message}
 PATCH /posts/:id {body} => {post}, permitted own post or owner content editor. Owner can remove posts for moderation; ordinary member can remove only own posts.
 GET /discover?q= => {users:NetworkUser[],posts:NetworkPost[]}
 GET /users/:id => {user:NetworkUser,posts:NetworkPost[]}; POST /users/:id/follow => {following}; POST /users/:id/block => {blocked}; GET /blocked => {users}; DELETE /users/:id/block => {message}
 PATCH /me {displayName?,bio?,avatarId?,coverId?,theme?,profileVisibility?,messagePrivacy?} => {user}; POST /password/change {currentPassword,password} => {message}
-POST /media {data:base64,mimeType:'image/jpeg'|'image/png'|'image/webp',purpose:'post'|'avatar'|'cover'} => {mediaId}; GET /media/:id => binary (Authorization Bearer required)
+POST /media {data:base64,mimeType:'image/jpeg'|'image/png'|'image/webp',purpose:'post'|'avatar'|'cover'} => {mediaId}; GET /media/:id => binary (Bearer token on mobile, HttpOnly session cookie on web)
 GET /conversations => {conversations}; POST /conversations {userId} => {conversationId}; GET /conversations/:id/messages?after= => {messages}; POST /conversations/:id/messages {body} => {message:NetworkMessage}
 GET /conversations/:id/events?session=<token> => SSE new-message notifications optional; mobile may refetch message deltas while screen active, disclose this not websocket.
 POST /reports {userId?,postId?,reason,details?} => {message}; GET /admin/reports => {reports}; POST /admin/reports/:id/resolve => {message}

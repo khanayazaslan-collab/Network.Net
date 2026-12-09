@@ -8,6 +8,7 @@ import {
   getNetworkStatus,
   login,
   logout,
+  setCachedCsrfToken,
 } from "./network-api";
 import {
   clearNetworkToken,
@@ -82,7 +83,10 @@ export function NetworkAuthProvider({
 
   const signIn = useCallback(async (email: string, password: string) => {
     const result = await login(email, password);
-    await setNetworkToken(result.token);
+    // Web'de token yoktur: oturum HttpOnly çerezde yaşar. Mobilde belirteç
+    // güvenli depoya yazılır.
+    if (result.token) await setNetworkToken(result.token);
+    setCachedCsrfToken(result.csrfToken ?? null);
     setUser(result.user);
     setAuthState("authenticated");
     setError(null);
@@ -94,6 +98,7 @@ export function NetworkAuthProvider({
     try {
       await logout();
     } finally {
+      setCachedCsrfToken(null);
       await clearNetworkToken();
       setUser(null);
       setAuthState("anonymous");

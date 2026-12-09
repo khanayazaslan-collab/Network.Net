@@ -75,6 +75,14 @@ export function validateVideo(
 }
 export type MediaPurpose = "post" | "avatar" | "cover" | "badge" | "design";
 
+/**
+ * AES-GCM ek doğrulama verisi: kaydın sahibi ve amacı. Şifreli dosya başka bir
+ * kaydın satırına kopyalanırsa GCM etiketi tutmaz ve çözme reddedilir.
+ */
+export function mediaAad(ownerId: number, purpose: string): Buffer {
+  return Buffer.from(`network-media:${ownerId}:${purpose}`, "utf8");
+}
+
 export type MediaProcessInput = {
   data: string;
   mimeType: MediaMimeType;
@@ -240,12 +248,18 @@ export async function processAndStoreMedia(
     : (reencoded as { mimeType: ImageMimeType }).mimeType;
   const objectKey = randomBytes(32);
   const nonce = randomBytes(12);
+  // AES-256-GCM ek doğrulama verisi: şifreli nesne başka bir medya kaydına
+  // kopyalanırsa çözme reddedilir (bağlama / context binding).
+  const aad = mediaAad(input.ownerId, input.purpose);
   const cipher = createCipheriv("aes-256-gcm", objectKey, nonce);
+  cipher.setAAD(aad);
   const encrypted = Buffer.concat([
     cipher.update(reencoded.body),
     cipher.final(),
   ]);
   const authTag = cipher.getAuthTag();
+  // Ek savunma: diske yazılan nesne kendi kaydına bağlanır ve bütünlüğü
+  // ayrıca SHA-256 ile kaydedilir; bütünlük kontrolü audit betiğinde yapılır.
   const stored = await storagePut(
     `network/media/${input.ownerId}/${randomUUID()}.encrypted`,
     encrypted,
@@ -285,8 +299,22 @@ export async function downloadAndDecryptMedia(
     const nonce = Buffer.from(media.nonce, "base64url");
     const authTag = Buffer.from(media.authTag, "base64url");
     const decipher = createDecipheriv("aes-256-gcm", key, nonce);
+    // Eski (AAD'siz) kayıtlar için geriye dönük uyum: önce AAD ile dene,
+    // GCM etiketi tutmazsa AAD'siz eski biçimi dene.
+    decipher.setAAD(mediaAad(media.ownerId, media.purpose));
     decipher.setAuthTag(authTag);
     const body = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    return { body, mimeType: media.mimeType, byteSize: body.length };
+  } catch {
+    // Aşağıdaki geriye dönük yol yalnızca eski kayıtlar içindir.
+  }
+  try {
+    const key = Buffer.from(media.objectKey, "base64url");
+    const nonce = Buffer.from(media.nonce, "base64url");
+    const authTag = Buffer.from(media.authTag, "base64url");
+    const legacy = createDecipheriv("aes-256-gcm", key, nonce);
+    legacy.setAuthTag(authTag);
+    const body = Buffer.concat([legacy.update(encrypted), legacy.final()]);
     return { body, mimeType: media.mimeType, byteSize: body.length };
   } catch {
     throw new Error("media_decrypt_failed");

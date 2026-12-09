@@ -19,6 +19,9 @@ COPY --from=build /app/web-dist ./web-dist
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/drizzle.config.ts ./drizzle.config.ts
 RUN mkdir -p /app/data/storage && chown -R node:node /app/data
+# Sağlık kontrolü: /api/health yanıt vermezse konteyner "unhealthy" olur.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 USER node
 EXPOSE 3000
 CMD ["sh", "-c", "npm run db:migrate && exec node dist/index.js"]

@@ -56,6 +56,7 @@ import {
   networkAccountModerationActions,
   networkSessions,
   networkModerators,
+  networkGameScores,
   type NetworkAccount,
 } from "../../drizzle/schema";
 import {
@@ -123,8 +124,18 @@ import {
 import { isDesignMediaVisible, registerDesignRoutes } from "./design";
 import { registerStaffRoutes } from "./staff";
 import { registerRoomRoutes, startDirectCallRoom } from "./rooms";
+import { registerStreamRoutes } from "./streams";
 import { turnstileIsConfigured, verifyTurnstile } from "./captcha";
 import { consumeRateLimitBucket, type RateLimitBucket } from "./rate-limit";
+import { rateLimit, originGuard, guardSummary, recordSecurityEvent } from "./security-guard";
+import {
+  clearWebSessionCookies,
+  createCsrfToken,
+  isBrowserRequest,
+  sessionTokenFromCookie,
+  setWebSessionCookies,
+  csrfViolation,
+} from "./web-session";
 import { registerCommunityRoutes } from "./community";
 import { registerGameRoutes } from "./games";
 import {
@@ -152,6 +163,26 @@ class HttpError extends Error {
   ) {
     super(code);
   }
+}
+
+/**
+ * Hata kodunu (drizzle sarmalayıcısı dahil) iç içe cause zincirinden çıkarır.
+ * Drizzle, sürücü hatasını `cause` içinde taşır; yalnızca üst seviyeye bakmak
+ * veritabanı kesintisini 500 olarak gösteriyordu.
+ */
+export function errorCode(error: unknown): string {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (typeof current === "object" && current !== null && "code" in current) {
+      const value = (current as { code?: unknown }).code;
+      if (typeof value === "string" && value) return value;
+    }
+    current =
+      typeof current === "object" && current !== null && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  return "unknown";
 }
 
 function fail(status: number, code: string): never {
@@ -303,21 +334,15 @@ function isDuplicateError(error: unknown): boolean {
   );
 }
 
-function makeRateLimiter(windowMs: number, limit: number): RequestHandler {
-  const buckets = new Map<string, RateLimitBucket>();
-  return (req, res, next) => {
-    const key = `${req.ip ?? "unknown"}:${req.path}`;
-    if (!consumeRateLimitBucket(buckets, key, Date.now(), windowMs, limit)) {
-      res.status(429).json({ error: "rate_limited" });
-      return;
-    }
-    next();
-  };
-}
-
-const standardRateLimit = makeRateLimiter(60_000, 120);
-const authRateLimit = makeRateLimiter(60_000, 12);
-const mediaRateLimit = makeRateLimiter(60_000, 30);
+// Hız limitleri güvenlik duvarından (security-guard) gelir: IP başına kaba kuvvet
+// koruması + giriş yapmış hesap başına ayrı sınır. Kova anahtarları bu modülde
+// tutulur ve bellek tavanıyla sınırlandırılır.
+const standardRateLimit = rateLimit({ windowMs: 60_000, limit: 120, principalLimit: 240, scope: "standard" });
+const authRateLimit = rateLimit({ windowMs: 60_000, limit: 12, principalLimit: 12, scope: "auth" });
+// Parola/e-posta denemeleri için daha sıkı sınır: 10 dakikada 10 deneme / IP.
+const credentialRateLimit = rateLimit({ windowMs: 600_000, limit: 10, principalLimit: 10, scope: "credential" });
+const mediaRateLimit = rateLimit({ windowMs: 60_000, limit: 30, principalLimit: 60, scope: "media" });
+const callRateLimit = rateLimit({ windowMs: 60_000, limit: 20, principalLimit: 20, scope: "call" });
 
 async function getAccountById(
   db: NetworkDb,
@@ -415,6 +440,41 @@ async function getClubMemberRole(
 
 const clubPasswordFailures = new Map<string, RateLimitBucket>();
 
+/**
+ * Kulüp kilodluysa (parolalı) ve kullanıcı üye değilse kanal içeriği görünmez.
+ * Önceden yalnızca kulüp listesinde "locked" gösteriliyordu; kanal mesajları
+ * doğrudan kanal kimliğiyle okunabiliyordu. Bu kontrol o boşluğu kapatır.
+ */
+async function assertClubVisible(
+  db: NetworkDb,
+  clubId: number,
+  account: Pick<NetworkAccount, "id" | "role" | "username">,
+): Promise<void> {
+  const role = await getClubRole(db, clubId, account);
+  if (role) return;
+  const [club] = await db
+    .select({ passwordHash: networkClubs.passwordHash })
+    .from(networkClubs)
+    .where(eq(networkClubs.id, clubId))
+    .limit(1);
+  if (!club) fail(404, "club_not_found");
+  if (club.passwordHash) fail(403, "club_password_required");
+}
+
+/**
+ * Kulüp içi rol. Sahip (Docka) ve site yöneticisi her kulüpte "owner" sayılır.
+ * Platform "moderator" rolü kulüp moderatörlüğü VERMEZ: o yetki yalnızca kulüp
+ * üyelik tablosundaki role bağlıdır (yetki yükseltme açığını kapatır).
+ */
+async function getClubRole(
+  db: NetworkDb,
+  clubId: number,
+  account: Pick<NetworkAccount, "id" | "role" | "username">,
+): Promise<"owner" | "moderator" | "member" | null> {
+  if (isOwner(account) || account.role === "admin") return "owner";
+  return getClubMemberRole(db, clubId, account.id);
+}
+
 async function toNetworkUser(
   db: NetworkDb,
   account: NetworkAccount,
@@ -456,8 +516,26 @@ async function toNetworkUser(
   };
 }
 
+/**
+ * Oturum belirteci: mobil istemci `Authorization: Bearer ...`, web ise HttpOnly
+ * çerez kullanır. Çerezle gelen durum değiştiren isteklerde CSRF belirteci
+ * zorunludur (web-session.ts).
+ */
 async function authenticate(req: Request): Promise<SessionAuth> {
-  const rawToken = bearerToken(req);
+  const cookieToken = sessionTokenFromCookie(req);
+  const headerToken = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+  const usingCookie = !headerToken && Boolean(cookieToken);
+  const rawToken = usingCookie ? cookieToken! : bearerToken(req);
+  if (usingCookie) {
+    const violation = csrfViolation(req, rawToken);
+    if (violation) {
+      recordSecurityEvent(req, "csrf_rejected");
+      fail(403, violation);
+    }
+  }
+  // Belirteç biçimi veritabanına gitmeden doğrulanır: veritabanı kapalıyken
+  // sahte belirteç 503 değil 401 almalı, geçerli biçimli belirteç 503 almalı.
+  if (!/^[A-Za-z0-9_-]{20,512}$/.test(rawToken)) fail(401, "invalid_session");
   const db = requireDb();
   const tokenHash = hashOpaqueToken(rawToken);
   const sessions = await db
@@ -1117,7 +1195,18 @@ const inviteBody = z.object({
   days: z.coerce.number().int().min(1).max(30).default(7),
 });
 
-export function registerNetworkRoutes(app: Express, server?: Server): void {
+export type NetworkRouteDeps = {
+  /** CORS ile aynı kaynak politikası: yazma isteklerinde Origin doğrulanır. */
+  originPolicy?: (origin: string, req: Request) => boolean;
+  /** Geriye dönük uyumluluk: HTTP sunucusu verilirse oda yönlendirmesi kurulur. */
+  server?: Server;
+};
+
+export function registerNetworkRoutes(
+  app: Express,
+  deps: NetworkRouteDeps = {},
+): void {
+  const { server } = deps;
   const router = express.Router();
   // Oda uç noktaları sık polling yapar; kendi (daha yüksek) sınırını rooms.ts uygular.
   router.use((req, res, next) => {
@@ -1127,6 +1216,26 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
     }
     standardRateLimit(req, res, next);
   });
+  // Yazma isteklerinde Origin doğrulaması (CSRF savunması). Origin yoksa istek
+  // bearer token ile doğrulanır; tarayıcı çerezleri için Origin zorunludur.
+  router.use(
+    originGuard(
+      deps.originPolicy ??
+        ((origin, req) => {
+          // Politika verilmediyse yalnızca aynı kaynak (same-origin) kabul edilir.
+          try {
+            const parsed = new URL(origin);
+            return (
+              parsed.origin === origin &&
+              parsed.host.toLowerCase() ===
+                String(req.headers.host ?? "").toLowerCase()
+            );
+          } catch {
+            return false;
+          }
+        }),
+    ),
+  );
   router.use((_req, res, next) => {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -1393,7 +1502,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
       const clubId = userIdFromParams(req);
       const clubs = await db.select().from(networkClubs).where(eq(networkClubs.id, clubId)).limit(1);
       if (!clubs[0]) fail(404, "club_not_found");
-      const role = await getClubMemberRole(db, clubId, auth.account.id);
+      const role = await getClubRole(db, clubId, auth.account);
       const isStaff = isOwner(auth.account) || auth.account.role === "admin";
       const hasAccess = Boolean(role) || isStaff || !clubs[0].passwordHash;
       const [allChannels, members, clubMembers] = await Promise.all([
@@ -1514,8 +1623,8 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
       const auth = await authenticate(req);
       const db = requireDb();
       const clubId = userIdFromParams(req);
-      const role = await getClubMemberRole(db, clubId, auth.account.id);
-      if (role !== "owner" && role !== "moderator" && !isOwner(auth.account) && auth.account.role !== "admin") fail(403, "club_moderator_required");
+      const role = await getClubRole(db, clubId, auth.account);
+      if (role !== "owner" && role !== "moderator") fail(403, "club_moderator_required");
       const input = parse(z.object({ name: z.string().trim().min(1).max(48), kind: z.enum(["text", "voice", "video"]), category: z.string().trim().min(1).max(48).default("Genel"), accessRole: z.enum(["member", "moderator", "owner"]).default("member") }), req.body);
       if (role === "moderator" && input.accessRole === "owner" && !isOwner(auth.account) && auth.account.role !== "admin") fail(403, "club_owner_required");
       const order = await db.select({ count: sql<number>`count(*)` }).from(networkClubChannels).where(eq(networkClubChannels.clubId, clubId));
@@ -1531,7 +1640,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
       const db = requireDb();
       const clubId = userIdFromParams(req);
       const channelId = getId(req.params.channelId);
-      const role = isOwner(auth.account) || auth.account.role === "admin" ? "owner" : await getClubMemberRole(db, clubId, auth.account.id);
+      const role = await getClubRole(db, clubId, auth.account);
       if (role !== "owner" && role !== "moderator") fail(403, "club_moderator_required");
       const [channel] = await db.select().from(networkClubChannels)
         .where(and(eq(networkClubChannels.id, channelId), eq(networkClubChannels.clubId, clubId))).limit(1);
@@ -1552,9 +1661,10 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
       const channels = await db.select().from(networkClubChannels).where(eq(networkClubChannels.id, channelId)).limit(1);
       const channel = channels[0];
       if (!channel) fail(404, "club_channel_not_found");
-      const memberRole = await getClubMemberRole(db, channel.clubId, auth.account.id);
-      if (!memberRole && !isOwner(auth.account) && auth.account.role !== "admin") fail(403, "club_membership_required");
-      const rank = isOwner(auth.account) || auth.account.role === "admin" || memberRole === "owner" ? 2 : memberRole === "moderator" ? 1 : 0;
+      await assertClubVisible(db, channel.clubId, auth.account);
+      const memberRole = await getClubRole(db, channel.clubId, auth.account);
+      if (!memberRole) fail(403, "club_membership_required");
+      const rank = memberRole === "owner" ? 2 : memberRole === "moderator" ? 1 : 0;
       if (rank < (channel.accessRole === "owner" ? 2 : channel.accessRole === "moderator" ? 1 : 0)) fail(403, "club_channel_access_denied");
       if (channel.kind !== "text") fail(400, "not_text_channel");
       const after = parse(z.coerce.number().int().nonnegative().default(0), req.query.after);
@@ -1578,9 +1688,10 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
       const channels = await db.select().from(networkClubChannels).where(eq(networkClubChannels.id, channelId)).limit(1);
       const channel = channels[0];
       if (!channel) fail(404, "club_channel_not_found");
-      const memberRole = await getClubMemberRole(db, channel.clubId, auth.account.id);
-      if (!memberRole && !isOwner(auth.account) && auth.account.role !== "admin") fail(403, "club_membership_required");
-      const rank = isOwner(auth.account) || auth.account.role === "admin" || memberRole === "owner" ? 2 : memberRole === "moderator" ? 1 : 0;
+      await assertClubVisible(db, channel.clubId, auth.account);
+      const memberRole = await getClubRole(db, channel.clubId, auth.account);
+      if (!memberRole) fail(403, "club_membership_required");
+      const rank = memberRole === "owner" ? 2 : memberRole === "moderator" ? 1 : 0;
       if (rank < (channel.accessRole === "owner" ? 2 : channel.accessRole === "moderator" ? 1 : 0)) fail(403, "club_channel_access_denied");
       if (channel.kind !== "text") fail(400, "not_text_channel");
       const input = parse(z.object({ body: z.string().trim().min(1).max(2000) }), req.body);
@@ -1604,9 +1715,9 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
         .limit(1);
       const row = rows[0];
       if (!row) fail(404, "club_message_not_found");
-      const role = await getClubMemberRole(db, row.clubId, auth.account.id);
-      const canManageClub = role === "owner" || role === "moderator" || isOwner(auth.account) || auth.account.role === "admin";
-      const memberRank = isOwner(auth.account) || auth.account.role === "admin" || role === "owner" ? 2 : role === "moderator" ? 1 : 0;
+      const role = await getClubRole(db, row.clubId, auth.account);
+      const canManageClub = role === "owner" || role === "moderator";
+      const memberRank = role === "owner" ? 2 : role === "moderator" ? 1 : 0;
       const [channel] = await db.select({ accessRole: networkClubChannels.accessRole }).from(networkClubChannels)
         .where(eq(networkClubChannels.id, channelId)).limit(1);
       if (!channel || memberRank < (channel.accessRole === "owner" ? 2 : channel.accessRole === "moderator" ? 1 : 0)) fail(403, "club_channel_access_denied");
@@ -1629,8 +1740,8 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
         .where(and(eq(networkClubMessages.id, messageId), eq(networkClubMessages.channelId, channelId))).limit(1);
       const message = rows[0];
       if (!message) fail(404, "club_message_not_found");
-      const role = await getClubMemberRole(db, message.clubId, auth.account.id);
-      if (role !== "owner" && role !== "moderator" && !isOwner(auth.account) && auth.account.role !== "admin") fail(403, "club_moderator_required");
+      const role = await getClubRole(db, message.clubId, auth.account);
+      if (role !== "owner" && role !== "moderator") fail(403, "club_moderator_required");
       await db.update(networkClubMessages).set({ isPinned: input.pinned }).where(eq(networkClubMessages.id, messageId));
       res.json({ updated: true });
     }),
@@ -2178,6 +2289,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
   router.post(
     "/register",
     authRateLimit,
+    credentialRateLimit,
     asyncRoute(async (req, res) => {
       const input = parse(registerBody, req.body);
       const captcha = await verifyTurnstile(input.captchaToken);
@@ -2245,6 +2357,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
   router.post(
     "/login",
     authRateLimit,
+    credentialRateLimit,
     asyncRoute(async (req, res) => {
       const input = parse(loginBody, req.body);
       const db = requireDb();
@@ -2280,7 +2393,18 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
       if (account.disabled) fail(403, "account_disabled");
       if (!isActiveAccount(account)) fail(403, "email_not_verified");
       const token = await createSession(db, account.id);
-      res.json({ token, user: await toNetworkUser(db, account, account.id) });
+      const user = await toNetworkUser(db, account, account.id);
+      if (isBrowserRequest(req)) {
+        // Web: belirteç yanıt gövdesine KONMAZ; HttpOnly çerez + CSRF çerezi verilir.
+        const csrfToken = createCsrfToken(token);
+        setWebSessionCookies(req, res, { sessionToken: token, csrfToken }, SESSION_TTL_MS);
+        // CSRF belirteci gövdede de döner: çerez okunamazsa (katı gizlilik
+        // ayarları) istemci bunu başlıkta kullanabilir. Oturum belirteci
+        // gövdede ASLA dönmez.
+        res.json({ user, csrfToken });
+        return;
+      }
+      res.json({ token, user });
     }),
   );
 
@@ -2304,13 +2428,14 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
         .update(networkSessions)
         .set({ revokedAt: new Date() })
         .where(eq(networkSessions.id, auth.session.id));
+      clearWebSessionCookies(req, res);
       res.json({ message: "Logged out" });
     }),
   );
 
   router.post(
     "/email/resend",
-    authRateLimit,
+    credentialRateLimit,
     asyncRoute(async (req, res) => {
       const input = parse(emailBody, req.body);
       const response = { message: GENERIC_RECOVERY_MESSAGE };
@@ -2346,6 +2471,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
   router.post(
     "/email/verify",
     authRateLimit,
+    credentialRateLimit,
     asyncRoute(async (req, res) => {
       const input = parse(verificationBody, req.body);
       const db = requireDb();
@@ -2397,7 +2523,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
 
   router.post(
     "/password/forgot",
-    authRateLimit,
+    credentialRateLimit,
     asyncRoute(async (req, res) => {
       const input = parse(emailBody, req.body);
       const response = { message: GENERIC_RECOVERY_MESSAGE };
@@ -2432,7 +2558,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
 
   router.post(
     "/password/reset",
-    authRateLimit,
+    credentialRateLimit,
     asyncRoute(async (req, res) => {
       const input = parse(resetBody, req.body);
       const db = requireDb();
@@ -3148,7 +3274,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
 
   router.post(
     "/password/change",
-    authRateLimit,
+    credentialRateLimit,
     asyncRoute(async (req, res) => {
       const auth = await authenticate(req);
       const input = parse(changePasswordBody, req.body);
@@ -3337,6 +3463,10 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
       res.setHeader("Content-Type", decrypted.mimeType);
       res.setHeader("Content-Length", String(decrypted.byteSize));
       res.setHeader("Cache-Control", "private, no-store");
+      // Yüklenen dosyalar asla kendi kaynağında çalıştırılmamalı (XSS savunması).
+      res.setHeader("Content-Disposition", "inline; filename=\"media\"");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
       res.end(decrypted.body);
     }),
   );
@@ -3543,6 +3673,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
   router.post(
     "/conversations/:id/calls",
     authRateLimit,
+    callRateLimit,
     asyncRoute(async (req, res) => {
       const auth = await authenticate(req);
       const input = parse(z.object({ kind: z.enum(["voice", "video"]) }), req.body);
@@ -3679,6 +3810,37 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
     if (!permissions.includes("accounts.moderate")) fail(403, "admin_required");
     const rows = await requireDb().select({ id: networkAccountModerationActions.id, targetName: networkAccountModerationActions.targetName, action: networkAccountModerationActions.action, reason: networkAccountModerationActions.reason, createdAt: networkAccountModerationActions.createdAt, actorName: networkAccounts.displayName }).from(networkAccountModerationActions).leftJoin(networkAccounts, eq(networkAccountModerationActions.actorAccountId, networkAccounts.id)).orderBy(desc(networkAccountModerationActions.createdAt)).limit(200);
     res.json({ actions: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
+  }));
+
+  router.get("/games/yilan/leaderboard", asyncRoute(async (req, res) => {
+    const auth = await authenticate(req);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const rows = await requireDb().select({ accountId: networkGameScores.accountId, displayName: networkAccounts.displayName, username: networkAccounts.username, bestScore: networkGameScores.bestScore, totalPoints: networkGameScores.totalPoints, gamesPlayed: networkGameScores.gamesPlayed })
+      .from(networkGameScores).innerJoin(networkAccounts, eq(networkGameScores.accountId, networkAccounts.id))
+      .where(and(eq(networkGameScores.game, "yilan"), eq(networkAccounts.disabled, false)))
+      .orderBy(desc(networkGameScores.totalPoints), desc(networkGameScores.bestScore), networkGameScores.accountId).limit(limit);
+    res.json({ leaderboard: rows });
+  }));
+
+  router.post("/games/yilan/score", asyncRoute(async (req, res) => {
+    const auth = await authenticate(req);
+    const input = parse(z.object({ score: z.number().int().min(10).max(30000), durationSeconds: z.number().int().min(5).max(3600) }).strict(), req.body);
+    if (input.score % 10 !== 0 || input.score > input.durationSeconds * 30) fail(400, "invalid_game_score");
+    const db = requireDb();
+    const [previous] = await db.select({ updatedAt: networkGameScores.updatedAt }).from(networkGameScores)
+      .where(and(eq(networkGameScores.game, "yilan"), eq(networkGameScores.accountId, auth.account.id))).limit(1);
+    if (previous && Date.now() - previous.updatedAt.getTime() < 10_000) fail(429, "game_score_cooldown");
+    await db.insert(networkGameScores).values({ game: "yilan", accountId: auth.account.id, bestScore: input.score, totalPoints: input.score, gamesPlayed: 1 })
+      .onDuplicateKeyUpdate({ set: { bestScore: sql`GREATEST(${networkGameScores.bestScore}, ${input.score})`, totalPoints: sql`${networkGameScores.totalPoints} + ${input.score}`, gamesPlayed: sql`${networkGameScores.gamesPlayed} + 1`, updatedAt: new Date() } });
+    res.json({ saved: true, score: input.score });
+  }));
+
+  // Güvenlik duvarı durumu: yalnızca sahip görür. Sayaçlar, son olaylar ve
+  // izinli Host listesi döner; hiçbir sır/istek gövdesi döndürülmez.
+  router.get("/admin/security-status", asyncRoute(async (req, res) => {
+    const auth = await authenticate(req);
+    if (!isOwner(auth.account)) fail(403, "owner_required");
+    res.json(guardSummary(50));
   }));
 
   router.get("/admin/system-status", asyncRoute(async (req, res) => {
@@ -3844,6 +4006,7 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
     assertConversationAccess,
   });
   registerRoomRoutes(router, { authenticate, requireDb, fail });
+  registerStreamRoutes(router, { authenticate, requireDb, fail });
   registerDesignRoutes(router, { authenticate, requireDb, fail });
   const gameRuntime = registerGameRoutes(router, { authenticate, requireDb, fail });
 
@@ -3853,16 +4016,20 @@ export function registerNetworkRoutes(app: Express, server?: Server): void {
       res.status(error.status).json({ error: error.code });
       return;
     }
-    const code =
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      typeof error.code === "string" &&
-      /^[A-Z0-9_]{1,64}$/.test(error.code)
-        ? error.code
-        : "unknown";
-    console.error("[network] request failed", { code });
-    res.status(500).json({ error: "internal_error" });
+    // Beklenmeyen hatalar sessizce yutulmaz: sır içermeyen kısa kod + yığın
+    // yalnızca sunucu günlüğüne yazılır (teşhis için gerekli).
+    const code = errorCode(error);
+    // Veritabanı erişilemezse 503: istemci "yeniden dene" davranışı göstermeli,
+    // 500 ise gerçek bir yazılım hatasıdır.
+    const unavailable =
+      code.startsWith("ER_") || code === "ECONNREFUSED" || code === "ETIMEDOUT" || code === "PROTOCOL_CONNECTION_LOST";
+    console.error("[network] unhandled route error", {
+      code,
+      message: error instanceof Error ? error.message : String(error),
+    });
+    res
+      .status(unavailable ? 503 : 500)
+      .json({ error: unavailable ? "database_unavailable" : "internal_error" });
   });
 
   app.use("/api/network", router);

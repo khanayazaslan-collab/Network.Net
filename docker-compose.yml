@@ -4,13 +4,37 @@ services:
     image: mysql:8.4
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root_dev_parola
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?docker-compose icin .env icine MYSQL_ROOT_PASSWORD yazin}
       MYSQL_DATABASE: network
       MYSQL_USER: network
-      MYSQL_PASSWORD: network_dev_parola
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?docker-compose icin .env icine MYSQL_PASSWORD yazin}
     ports:
-      - "3306:3306"
+      # Yalnızca yerel makineden erişilebilir (0.0.0.0'a açılmaz).
+      - "127.0.0.1:3306:3306"
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - network_db:/var/lib/mysql
+
+  # Çok örnekli kurulumda hız limiti sayaçları için (NETWORK_REDIS_URL).
+  # Tek süreç çalışıyorsanız bu servisi başlatmanız gerekmez.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --requirepass
+      - ${REDIS_PASSWORD:?docker-compose icin .env icine REDIS_PASSWORD yazin}
+    ports:
+      - "127.0.0.1:6379:6379"
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   network_db:

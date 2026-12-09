@@ -74,6 +74,8 @@ type Room = {
 };
 
 const rooms = new Map<string, Room>();
+/** Oda parolası denemeleri için süreç geneli (oda silinse de sıfırlanmayan) sayaç. */
+const globalPasswordFailures = new Map<string, RateLimitBucket>();
 
 type Auth = { account: NetworkAccount };
 type RoomRouteDeps = {
@@ -212,11 +214,10 @@ function hashPassword(password: string, salt: Buffer): Buffer {
 
 function passwordMatches(room: Room, password: string | undefined): boolean {
   if (!room.passwordHash || !room.passwordSalt) return true;
-  if (!password) return false;
-  return timingSafeEqual(
-    hashPassword(password, room.passwordSalt),
-    room.passwordHash,
-  );
+  const candidate = hashPassword(password ?? "", room.passwordSalt);
+  // Uzunluk farkı timingSafeEqual'ı fırlatır; eşit uzunlukta karşılaştırma yapılır.
+  if (candidate.length !== room.passwordHash.length) return false;
+  return timingSafeEqual(candidate, room.passwordHash);
 }
 
 function addParticipant(room: Room, account: NetworkAccount): void {
@@ -394,11 +395,23 @@ export function registerRoomRoutes(router: Router, deps: RoomRouteDeps): void {
           if (record && record.resetAt > now && record.count >= MAX_PASSWORD_FAILURES)
             fail(429, "too_many_attempts");
           if (!passwordMatches(room, input.password)) {
+            // Parola denemeleri hem oda hem hesap başına sayılır; oda silinip
+            // yeniden oluşturulsa bile sayaç sıfırlanmaz.
             const fresh = !record || record.resetAt <= now;
             room.failures.set(auth.account.id, {
               count: fresh ? 1 : record.count + 1,
               resetAt: fresh ? now + 600_000 : record.resetAt,
             });
+            if (
+              !consumeRateLimitBucket(
+                globalPasswordFailures,
+                `room:${auth.account.id}`,
+                now,
+                600_000,
+                MAX_PASSWORD_FAILURES * 3,
+              )
+            )
+              fail(429, "too_many_attempts");
             fail(403, "wrong_password");
           }
           room.failures.delete(auth.account.id);

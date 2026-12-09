@@ -842,3 +842,65 @@ export const networkDesignState = mysqlTable("network_design_state", {
 });
 export type NetworkDesignState = typeof networkDesignState.$inferSelect;
 export type InsertNetworkDesignState = typeof networkDesignState.$inferInsert;
+
+/**
+ * Canlı yayın odaları (stream). Oda listesi ve yayın durumu bellekte tutulur;
+ * bu tablolar kalıcı olması gerekenleri saklar: chat moderatörleri, chat
+ * engelleri ve yayın günlüğü (geçmiş yayınlar).
+ */
+export const networkStreamChatRoles = mysqlTable(
+  "network_stream_chat_roles",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    streamId: varchar("streamId", { length: 64 }).notNull(),
+    accountId: int("accountId").notNull().references(() => networkAccounts.id, { onDelete: "cascade" }),
+    role: mysqlEnum("role", ["moderator"]).notNull().default("moderator"),
+    grantedBy: int("grantedBy").notNull().references(() => networkAccounts.id, { onDelete: "cascade" }),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("network_stream_chat_roles_unique").on(table.streamId, table.accountId),
+    index("network_stream_chat_roles_stream_idx").on(table.streamId),
+  ],
+);
+
+export const networkStreamChatBans = mysqlTable(
+  "network_stream_chat_bans",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    streamId: varchar("streamId", { length: 64 }).notNull(),
+    accountId: int("accountId").notNull().references(() => networkAccounts.id, { onDelete: "cascade" }),
+    /** "chat": yazma yasağı · "view": yayına da giremez */
+    scope: mysqlEnum("scope", ["chat", "view"]).notNull().default("chat"),
+    bannedBy: int("bannedBy").notNull().references(() => networkAccounts.id, { onDelete: "cascade" }),
+    reason: varchar("reason", { length: 200 }),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("network_stream_chat_bans_unique").on(table.streamId, table.accountId),
+    index("network_stream_chat_bans_stream_idx").on(table.streamId),
+  ],
+);
+
+export const networkStreams = mysqlTable(
+  "network_streams",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    /** Çalışma zamanındaki oda kimliği (bellekte); yeniden başlatmada boşalır. */
+    roomId: varchar("roomId", { length: 64 }).notNull(),
+    hostId: int("hostId").notNull().references(() => networkAccounts.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 120 }).notNull(),
+    category: varchar("category", { length: 48 }).notNull().default("Sohbet"),
+    hasVideo: boolean("hasVideo").notNull().default(true),
+    hasScreenShare: boolean("hasScreenShare").notNull().default(false),
+    endedAt: timestamp("endedAt"),
+    peakViewers: int("peakViewers").notNull().default(0),
+    chatMessages: int("chatMessages").notNull().default(0),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => [
+    index("network_streams_host_idx").on(table.hostId, table.createdAt),
+    uniqueIndex("network_streams_room_unique").on(table.roomId),
+  ],
+);
+export type NetworkStream = typeof networkStreams.$inferSelect;

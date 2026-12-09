@@ -329,6 +329,8 @@ export default function ClubScreen() {
 
   const joinPrivateClub = async () => {
     if (!joinPassword || busy) return;
+    // Parolalı kulüpte sunucu, üyeliği olmayan herkese kanal/mesaj göstermez
+    // (club_password_required). Bu yüzden önce parola ile katılınır, sonra yüklenir.
     setBusy(true);
     setError(null);
     try {

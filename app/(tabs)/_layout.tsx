@@ -20,6 +20,7 @@ const TAB_LABELS: Record<string, string> = {
   "/discover": "Keşfet",
   "/compose": "Paylaş",
   "/rooms": "Odalar",
+  "/stream": "Stream",
   "/messages": "Mesajlar",
   "/profile": "Profil",
 };
@@ -150,6 +151,16 @@ export default function TabLayout() {
           title: "Odalar",
           href: null,
           tabBarIcon: ({ color, size, focused }) => <AnimatedTabIcon name="forum" color={color} size={size} focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="stream"
+        options={{
+          title: "Stream",
+          href: null,
+          tabBarIcon: ({ color, size, focused }) => (
+            <AnimatedTabIcon name="sensors" color={color} size={size} focused={focused} />
+          ),
         }}
       />
       <Tabs.Screen

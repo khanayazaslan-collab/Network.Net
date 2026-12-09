@@ -53,7 +53,8 @@ async function testServer(
 }
 
 describe("Mobile API origin and cookie isolation", () => {
-  it("trusts the published app origin and derives the paired 8328 preview", () => {
+  it("trusts the published app origin only when explicitly configured", () => {
+    vi.stubEnv("NETWORK_PUBLIC_URL", "https://networkapp-mxwz3qgp.manus.space");
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv(
       "EXPO_PACKAGER_PROXY_URL",
@@ -125,6 +126,7 @@ describe("Mobile API origin and cookie isolation", () => {
 
   it("allows the published NETWORK site origin through the deployment proxy", async () => {
     const origin = "https://networkapp-mxwz3qgp.manus.space";
+    vi.stubEnv("NETWORK_PUBLIC_URL", origin);
     const base = await testServer(false, trustedExpoWebOrigins());
     const response = await fetch(`${base}/write`, {
       method: "POST",
@@ -239,9 +241,9 @@ describe("Mobile API origin and cookie isolation", () => {
       const previousPackager = process.env.EXPO_PACKAGER_PROXY_URL;
       try {
         process.env.EXPO_PACKAGER_PROXY_URL = origin;
-        expect([...trustedExpoWebOrigins()]).toEqual([
-          "https://networkapp-mxwz3qgp.manus.space",
-        ]);
+        // Eski barındırma adresi artık varsayılan olarak güvenilmez (fail-closed):
+        // açıkça yapılandırılmadıkça izin listesi boş kalır.
+        expect([...trustedExpoWebOrigins()]).toEqual([]);
         const base = await testServer(false, new Set([origin]));
         const remote = await fetch(`${base}/read`, {
           headers: { Origin: origin },

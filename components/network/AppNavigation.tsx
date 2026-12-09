@@ -34,6 +34,7 @@ export const NAVIGATION_SECTIONS: { title: string; items: NavigationItem[] }[] =
       { path: "/discover", label: "Keşfet", icon: "search", section: "NETWORK" },
       { path: "/compose", label: "Paylaş", icon: "edit", section: "NETWORK" },
       { path: "/rooms", label: "Odalar", icon: "forum", section: "NETWORK" },
+      { path: "/stream", label: "Stream", icon: "sensors", section: "NETWORK" },
       { path: "/clubs", label: "Kulüpler", icon: "groups", section: "NETWORK" },
       { path: "/shared-feeds", label: "Kesişim akışları", icon: "people-alt", section: "NETWORK" },
       { path: "/messages", label: "Mesajlar", icon: "mail-outline", section: "NETWORK" },

@@ -1,4 +1,4 @@
-import type { RequestHandler } from "express";
+import type { Request, RequestHandler } from "express";
 import { BlockList, isIP } from "node:net";
 
 const LOOPBACK_IPS = new BlockList();
@@ -6,7 +6,17 @@ LOOPBACK_IPS.addSubnet("127.0.0.0", 8, "ipv4");
 LOOPBACK_IPS.addAddress("::1", "ipv6");
 LOOPBACK_IPS.addSubnet("::ffff:127.0.0.0", 104, "ipv6");
 
-const DEFAULT_NETWORK_PUBLIC_ORIGIN = "https://networkapp-mxwz3qgp.manus.space";
+/**
+ * Eski barındırma adresi artık varsayılan olarak GÜVENİLMEZ. Bir alan adı CORS izin
+ * listesine yalnızca NETWORK_PUBLIC_URL ile açıkça yapılandırıldığında girer
+ * (fail-closed). Eski davranış gerekirse NETWORK_TRUST_LEGACY_PUBLIC_ORIGIN=1 ile
+ * bilinçli olarak açılır.
+ */
+const LEGACY_NETWORK_PUBLIC_ORIGIN = "https://networkapp-mxwz3qgp.manus.space";
+
+function legacyOriginTrusted(): boolean {
+  return process.env.NETWORK_TRUST_LEGACY_PUBLIC_ORIGIN === "1";
+}
 
 function configuredOrigin(
   name:
@@ -39,11 +49,16 @@ export function trustedExpoWebOrigins(): Set<string> {
   const origins = new Set<string>();
   const packager = configuredOrigin("EXPO_PACKAGER_PROXY_URL");
   const preview = configuredOrigin("EXPO_WEB_PREVIEW_URL");
-  const publicApp =
-    configuredOrigin("NETWORK_PUBLIC_URL") ?? DEFAULT_NETWORK_PUBLIC_ORIGIN;
+  const configuredPublic = configuredOrigin("NETWORK_PUBLIC_URL");
+  const publicApp = configuredPublic
+    ? configuredPublic
+    : legacyOriginTrusted()
+      ? LEGACY_NETWORK_PUBLIC_ORIGIN
+      : null;
   // Loopback origins are request-local below. Never put one in this process-wide set: the
   // same starter can also be reached through a remote API host.
   for (const configured of [packager, preview, publicApp]) {
+    if (!configured) continue;
     if (configured && !originHasLoopbackHostname(configured))
       origins.add(configured);
   }
@@ -123,19 +138,16 @@ function configuredLocalExpoWebOrigins(): Set<string> {
   return origins;
 }
 
-export function createCorsMiddleware(
+/**
+ * Tek bir kaynağın (Origin) bu istek için izinli olup olmadığını söyler.
+ * Güvenlik duvarı (security-guard) da aynı kararı kullanır; böylece CORS ve
+ * yazma isteği doğrulaması tek bir doğruluk kaynağından beslenir.
+ */
+export function createOriginPolicy(
   allowedOrigins = trustedExpoWebOrigins(),
   localApiRequest = (hostname: string) => isLoopbackApiHost(hostname),
-): RequestHandler {
-  return (req, res, next) => {
-    const origin = req.headers.origin;
-    res.vary("Origin");
-
-    // Native Expo requests do not carry Origin and authenticate with a Bearer token.
-    if (!origin) {
-      next();
-      return;
-    }
+): (origin: string, req: Request) => boolean {
+  return (origin, req) => {
     const loopbackOrigin = originHasLoopbackHostname(origin);
     const allowedLocalOrigin =
       loopbackOrigin &&
@@ -148,7 +160,25 @@ export function createCorsMiddleware(
       req.get("host"),
       req.hostname,
     );
-    if (!allowedConfiguredOrigin && !allowedLocalOrigin && !allowedSameOrigin) {
+    return allowedConfiguredOrigin || allowedLocalOrigin || allowedSameOrigin;
+  };
+}
+
+export function createCorsMiddleware(
+  allowedOrigins = trustedExpoWebOrigins(),
+  localApiRequest = (hostname: string) => isLoopbackApiHost(hostname),
+): RequestHandler {
+  const originPolicy = createOriginPolicy(allowedOrigins, localApiRequest);
+  return (req, res, next) => {
+    const origin = req.headers.origin;
+    res.vary("Origin");
+
+    // Native Expo requests do not carry Origin and authenticate with a Bearer token.
+    if (!origin) {
+      next();
+      return;
+    }
+    if (!originPolicy(origin, req)) {
       res.status(403).json({ error: "origin_not_allowed" });
       return;
     }

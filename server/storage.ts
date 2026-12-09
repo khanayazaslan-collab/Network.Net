@@ -60,8 +60,14 @@ export async function storagePut(
   if (!isForgeConfigured()) {
     const localKey = appendHashSuffix(normalizeKey(relKey));
     const target = localPathFor(localKey);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, typeof data === "string" ? Buffer.from(data) : data);
+    // Dizin ve dosya izinleri sınırlandırılır: şifreli medya başka sistem
+    // kullanıcıları tarafından okunamaz (0o700 / 0o600).
+    await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+    await fs.writeFile(
+      target,
+      typeof data === "string" ? Buffer.from(data) : data,
+      { mode: 0o600 },
+    );
     return { key: localKey, url: `/manus-storage/${localKey}` };
   }
   const { forgeUrl, forgeKey } = getForgeConfig();

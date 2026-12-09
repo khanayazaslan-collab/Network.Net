@@ -80,3 +80,24 @@ Thumbs.db
 # yerel çalıştırma
 .env
 data/
+
+# --- Güvenlik: sırlar ve hassas dosyalar ---
+google-services.json
+GoogleService-Info.plist
+*.keystore
+*.p12
+*.p8
+*.pem
+*.key
+yedekler/
+backups/
+*.sql.gz
+*.enc
+# iç içe proje kopyaları ve büyük arşivler (depoya girmemeli)
+a/
+Network.Net/
+theme.config.zip
+dist-test/
+.env.testrun
+.env.testrun.json
+.env.backup-*

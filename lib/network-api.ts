@@ -117,6 +117,32 @@ export async function clearCustomApiBaseUrl(): Promise<void> {
   await AsyncStorage.removeItem("network.api-base-url");
 }
 
+// Web'de oturum HttpOnly çerezle yürür; durum değiştiren isteklerde sunucunun
+// beklediği CSRF belirteci buradan eklenir (çerezden okunur, sır değildir).
+const NETWORK_CSRF_HEADER = "x-network-csrf";
+const NETWORK_CSRF_COOKIE = "network_csrf";
+
+function webCsrfToken(): string | null {
+  if (Platform.OS !== "web" || typeof document === "undefined") return null;
+  for (const part of document.cookie.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (!name) continue;
+    if (name === NETWORK_CSRF_COOKIE || name === `__Host-${NETWORK_CSRF_COOKIE}`) {
+      return decodeURIComponent(rest.join("="));
+    }
+  }
+  return null;
+}
+
+const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+// Çerez okunamadığı durumlar için bellek içi yedek (yalnızca sekme ömrü).
+let cachedCsrfToken: string | null = null;
+
+export function setCachedCsrfToken(token: string | null): void {
+  cachedCsrfToken = token;
+}
+
 async function networkUrl(path: string): Promise<string> {
   const base = await getNetworkApiBaseUrl();
   if (Platform.OS !== "web" && !base) {
@@ -148,6 +174,11 @@ export async function networkRequest<T>(
   }
   const token = await getNetworkToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const method = (options.method ?? "GET").toUpperCase();
+  if (Platform.OS === "web" && STATE_CHANGING.has(method) && !headers.has(NETWORK_CSRF_HEADER)) {
+    const csrf = webCsrfToken() ?? cachedCsrfToken;
+    if (csrf) headers.set(NETWORK_CSRF_HEADER, csrf);
+  }
   let response: Response;
   try {
     response = await fetch(url, {
@@ -195,7 +226,9 @@ export async function getMe() {
 }
 
 export async function login(email: string, password: string) {
-  return networkRequest<{ token: string; user: NetworkUser }>("/login", {
+  // Web'de sunucu belirteci gövdede döndürmez (HttpOnly çerez kullanılır),
+  // bu yüzden token isteğe bağlıdır.
+  return networkRequest<{ token?: string; csrfToken?: string; user: NetworkUser }>("/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });

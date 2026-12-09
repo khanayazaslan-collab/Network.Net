@@ -42,6 +42,7 @@ export default function ClubsScreen() {
         router.push(`/clubs/${club.id}` as never);
         return;
       }
+      // Parolasız kulüplerde otomatik üyelik; parolalı kulüpte giriş ekranı açılır.
       if (!club.role) await joinClub(club.id);
       router.push(`/clubs/${club.id}` as never);
     } catch (cause) { setError(apiErrorMessage(cause, "Kulübe katılınamadı.")); }

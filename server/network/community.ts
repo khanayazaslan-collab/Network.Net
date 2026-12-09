@@ -58,10 +58,23 @@ function parseInput<T extends z.ZodTypeAny>(schema: T, value: unknown, fail: Com
   return result.data;
 }
 
-async function assertClubMember(db: NetworkDb, clubId: number, accountId: number, fail: CommunityRouteDeps["fail"]) {
+/**
+ * Kulüp üyeliği. Sahip (Docka) ve site yöneticisi her kulüpte sahip sayılır.
+ * Platform "moderator" rolü kulüp yetkisi VERMEZ; kulüp rolü yalnızca üyelik
+ * tablosundan gelir (önceden platform moderatörü tüm kulüplerin etkinlik ve
+ * anketlerini yönetebiliyordu).
+ */
+async function assertClubMember(
+  db: NetworkDb,
+  clubId: number,
+  auth: { account: Pick<NetworkAccount, "id" | "role" | "username"> },
+  fail: CommunityRouteDeps["fail"],
+) {
+  if (auth.account.role === "owner" || auth.account.role === "admin")
+    return { role: "owner" as const };
   const [membership] = await db.select({ role: networkClubMembers.role })
     .from(networkClubMembers)
-    .where(and(eq(networkClubMembers.clubId, clubId), eq(networkClubMembers.accountId, accountId)))
+    .where(and(eq(networkClubMembers.clubId, clubId), eq(networkClubMembers.accountId, auth.account.id)))
     .limit(1);
   if (!membership) fail(403, "club_membership_required");
   return membership;
@@ -90,7 +103,7 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
 
   async function authorizeBoard(db: NetworkDb, scopeType: "club" | "conversation", scopeId: number, auth: Auth) {
     if (scopeType === "club") {
-      await assertClubMember(db, scopeId, auth.account.id, fail);
+      await assertClubMember(db, scopeId, auth, fail);
       return;
     }
     const [conversation] = await db.select().from(networkConversations)
@@ -103,7 +116,7 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     const auth = await authenticate(req);
     const db = requireDb();
     const clubId = pathId(req.params.id, fail);
-    await assertClubMember(db, clubId, auth.account.id, fail);
+    await assertClubMember(db, clubId, auth, fail);
     const rows = await db.select().from(networkClubEvents).where(eq(networkClubEvents.clubId, clubId)).orderBy(networkClubEvents.startsAt).limit(100);
     const eventIds = rows.map((event) => event.id);
     const [counts, ownRows] = eventIds.length ? await Promise.all([
@@ -125,8 +138,10 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     const auth = await authenticate(req);
     const db = requireDb();
     const clubId = pathId(req.params.id, fail);
-    const membership = await assertClubMember(db, clubId, auth.account.id, fail);
-    if (membership.role !== "owner" && membership.role !== "moderator" && auth.account.role !== "owner" && auth.account.role !== "admin") fail(403, "club_moderator_required");
+    // Güvenlik: sahip/yönetici kontrolü `assertClubMember` içinde; platform
+    // "moderator" rolü kulüp yetkisi vermez.
+    const membership = await assertClubMember(db, clubId, auth, fail);
+    if (membership.role !== "owner" && membership.role !== "moderator") fail(403, "club_moderator_required");
     const input = parseInput(z.object({ title: z.string().trim().min(3).max(100), description: z.string().trim().max(1000).default(""), location: z.string().trim().max(180).default(""), mediaId: z.number().int().positive().nullable().optional(), startsAt: z.string().datetime(), endsAt: z.string().datetime().nullable().optional() }).strict().superRefine((value, ctx) => {
       const starts = Date.parse(value.startsAt);
       const ends = value.endsAt ? Date.parse(value.endsAt) : null;
@@ -155,7 +170,7 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     const eventId = pathId(req.params.id, fail);
     const [event] = await db.select().from(networkClubEvents).where(eq(networkClubEvents.id, eventId)).limit(1);
     if (!event) fail(404, "club_event_not_found");
-    await assertClubMember(db, event.clubId, auth.account.id, fail);
+    await assertClubMember(db, event.clubId, auth, fail);
     const input = parseInput(z.object({ status: z.enum(["going", "interested", "none"]) }).strict(), req.body, fail);
     if (input.status === "none") await db.delete(networkClubEventRsvps).where(and(eq(networkClubEventRsvps.eventId, eventId), eq(networkClubEventRsvps.accountId, auth.account.id)));
     else await db.insert(networkClubEventRsvps).values({ eventId, accountId: auth.account.id, status: input.status }).onDuplicateKeyUpdate({ set: { status: input.status, updatedAt: new Date() } });
@@ -169,7 +184,7 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     const [event] = await db.select().from(networkClubEvents).where(eq(networkClubEvents.id, eventId)).limit(1);
     if (!event) fail(404, "club_event_not_found");
     const [membership] = await db.select({ role: networkClubMembers.role }).from(networkClubMembers).where(and(eq(networkClubMembers.clubId, event.clubId), eq(networkClubMembers.accountId, auth.account.id))).limit(1);
-    const canManage = membership?.role === "owner" || membership?.role === "moderator" || auth.account.role === "owner" || auth.account.role === "admin";
+    const canManage = membership?.role === "owner" || membership?.role === "moderator";
     if (!canManage && event.creatorId !== auth.account.id) fail(403, "club_moderator_required");
     await db.delete(networkClubEvents).where(eq(networkClubEvents.id, eventId));
     res.json({ removed: true });
@@ -394,7 +409,7 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     const auth = await authenticate(req);
     const db = requireDb();
     const clubId = pathId(req.params.id, fail);
-    await assertClubMember(db, clubId, auth.account.id, fail);
+    await assertClubMember(db, clubId, auth, fail);
     const now = new Date();
     const [prompt] = await db.select().from(networkClubPrompts)
       .where(and(eq(networkClubPrompts.clubId, clubId), lte(networkClubPrompts.startsAt, now), gt(networkClubPrompts.endsAt, now)))
@@ -412,7 +427,7 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     const auth = await authenticate(req);
     const db = requireDb();
     const clubId = pathId(req.params.id, fail);
-    const membership = await assertClubMember(db, clubId, auth.account.id, fail);
+    const membership = await assertClubMember(db, clubId, auth, fail);
     if (membership.role !== "owner" && membership.role !== "moderator") fail(403, "club_moderator_required");
     const input = parseInput(z.object({ title: z.string().trim().min(2).max(100), prompt: z.string().trim().min(2).max(500) }).strict(), req.body, fail);
     const now = new Date();
@@ -430,7 +445,7 @@ export function registerCommunityRoutes(router: Router, deps: CommunityRouteDeps
     const input = parseInput(z.object({ body: z.string().trim().min(1).max(1000) }).strict(), req.body, fail);
     const [prompt] = await db.select().from(networkClubPrompts).where(eq(networkClubPrompts.id, promptId)).limit(1);
     if (!prompt || prompt.startsAt.getTime() > Date.now() || prompt.endsAt.getTime() <= Date.now()) fail(410, "club_prompt_closed");
-    await assertClubMember(db, prompt.clubId, auth.account.id, fail);
+    await assertClubMember(db, prompt.clubId, auth, fail);
     await db.insert(networkClubPromptResponses).values({ promptId, accountId: auth.account.id, body: input.body })
       .onDuplicateKeyUpdate({ set: { body: input.body, createdAt: new Date() } });
     res.json({ saved: true });
