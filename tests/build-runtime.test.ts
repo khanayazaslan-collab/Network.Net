@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+// 0012 artık drizzle/eski/ altında arşivde: şema tek kaynaktan (0014) kurulur.
 const clubCategoryMigration = readFileSync(
-  new URL('../drizzle/0012_club_categories_and_access.sql', import.meta.url),
+  new URL('../drizzle/eski/0012_club_categories_and_access.sql', import.meta.url),
   'utf8',
 );
 

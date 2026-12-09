@@ -30,11 +30,16 @@ const GET_USER_INFO_WITH_JWT_PATH = `/webdev.v1.WebDevAuthPublicService/GetUserI
 
 class OAuthService {
   constructor(private client: ReturnType<typeof axios.create>) {
-    console.log("[OAuth] Client initialized");
+    // Bu proje girişi kendi hesaplarıyla yapar (server/network/auth).
+    // MANUS/OAuth sağlayıcısı yapılandırılmamışsa bu normaldir: /api/oauth/*
+    // rotaları 503 döner, günlüğe hata basılmaz. Yalnızca yarım yapılandırma
+    // (URL var, sır yok) uyarı üretir.
     if (!ENV.oAuthServerUrl) {
-      console.error(
-        "[OAuth] ERROR: OAUTH_SERVER_URL is not configured! Set OAUTH_SERVER_URL environment variable.",
-      );
+      console.log("[OAuth] disabled (no OAUTH_SERVER_URL configured; NETWORK auth is used)");
+    } else if (!ENV.appId || !ENV.cookieSecret) {
+      console.warn("[OAuth] partially configured: app id or cookie secret missing");
+    } else {
+      console.log("[OAuth] Client initialized");
     }
   }
 
